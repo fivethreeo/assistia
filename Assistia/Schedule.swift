@@ -69,9 +69,50 @@ struct Shift: Codable, Identifiable, Equatable {
     }
 }
 
+struct Rotation: Codable, Equatable, Identifiable {
+    var id = UUID()
+    var name: String
+    var start: Int
+    var days: [[Shift]]
+
+    var weeks: Int { days.count / 7 }
+
+    func index(_ day: Int) -> Int {
+        let offset = (day - Days.monday(start)) % days.count
+        return offset < 0 ? offset + days.count : offset
+    }
+
+    mutating func resize(_ weeks: Int) {
+        days = Array(days.prefix(weeks * 7))
+        days += Array(repeating: [], count: weeks * 7 - days.count)
+    }
+
+    var overlappingDays: [Int] {
+        // Include the next cycle's Monday when checking a Sunday night.
+        var intervals: [String: [(Int, Int, Int)]] = [:]
+        var result = Set<Int>()
+        for day in 0...days.count {
+            let slot = day % days.count
+            for shift in days[slot] {
+                guard let person = shift.person, let start = shift.start, let end = shift.end else { continue }
+                let from = (day + (shift.nextDay ? 1 : 0)) * 1440 + start
+                let to = from + (end - start + 1440) % 1440
+                for (otherStart, otherEnd, otherSlot) in intervals[person] ?? []
+                    where from < otherEnd && otherStart < to {
+                    result.insert(slot)
+                    result.insert(otherSlot)
+                }
+                intervals[person, default: []].append((from, to, slot))
+            }
+        }
+        return result.sorted()
+    }
+}
+
 struct Schedule: Codable, Equatable {
-    var anchor = 0
-    var rotation: [[Shift]]
+    var base: Rotation
+    var scheduled: [Rotation] = []
+    var drafts: [Rotation] = []
     var exceptions: [Int: [Shift]] = [:]
     var people: [String]
     var types: [ShiftType]
@@ -97,7 +138,7 @@ struct Schedule: Codable, Equatable {
                  Shift(code: i < 4 ? "NV" : i < 6 ? "NVH" : "NVS", person: pair.1)]
             }
         }
-        return Schedule(rotation: rotation,
+        return Schedule(base: Rotation(name: "Grunnturnus", start: 0, days: rotation),
                         people: ["Emil", "Iver", "Liv", "Noah", "Nora", "Sara"],
                         types: [
                             ShiftType(code: "DV", name: "Dag", night: false),
@@ -108,27 +149,64 @@ struct Schedule: Codable, Equatable {
                         ])
     }
 
-    var weeks: Int { rotation.count / 7 }
+    func active(_ day: Int) -> Rotation {
+        scheduled.last { $0.start <= day } ?? base
+    }
 
-    func index(_ day: Int) -> Int {
-        let remainder = (day - anchor) % rotation.count
-        return remainder < 0 ? remainder + rotation.count : remainder
+    func template(_ day: Int) -> [Shift] {
+        let rotation = active(day)
+        return rotation.days[rotation.index(day)]
     }
 
     func shifts(_ day: Int) -> [Shift] {
-        exceptions[day] ?? rotation[index(day)]
+        exceptions[day] ?? template(day)
     }
 
-    mutating func configure(start: Int, weeks: Int) {
-        anchor = Days.monday(start)
-        rotation = Array(rotation.prefix(weeks * 7))
-        rotation += Array(repeating: [], count: weeks * 7 - rotation.count)
+    mutating func setTemplate(_ shifts: [Shift], day: Int) {
+        if let i = scheduled.lastIndex(where: { $0.start <= day }) {
+            let slot = scheduled[i].index(day)
+            scheduled[i].days[slot] = shifts
+        } else {
+            let slot = base.index(day)
+            base.days[slot] = shifts
+        }
+    }
+
+    mutating func copy(_ source: Rotation, starting day: Int = Days.number(.now)) {
+        var copy = source
+        copy.id = UUID()
+        copy.name += " – kopi"
+        copy.start = day
+        drafts.append(copy)
+    }
+
+    // Displaced rotations remain editable instead of being lost on publication.
+    mutating func publish(_ id: UUID, replaceAll: Bool, keepExceptions: Bool) {
+        guard let i = drafts.firstIndex(where: { $0.id == id }) else { return }
+        let draft = drafts.remove(at: i)
+        if replaceAll {
+            drafts += [base] + scheduled
+            base = draft
+            scheduled = []
+        } else {
+            if let collision = scheduled.firstIndex(where: { $0.start == draft.start }) {
+                drafts.append(scheduled.remove(at: collision))
+            }
+            scheduled.append(draft)
+            scheduled.sort { $0.start < $1.start }
+        }
+        if !keepExceptions { exceptions = exceptions.filter { active($0.key).id != id } }
     }
 
     mutating func updateShifts(_ transform: (inout Shift) -> Void) {
-        for i in rotation.indices {
-            for j in rotation[i].indices { transform(&rotation[i][j]) }
+        func update(_ rotation: inout Rotation) {
+            for i in rotation.days.indices {
+                for j in rotation.days[i].indices { transform(&rotation.days[i][j]) }
+            }
         }
+        update(&base)
+        for i in scheduled.indices { update(&scheduled[i]) }
+        for i in drafts.indices { update(&drafts[i]) }
         for day in Array(exceptions.keys) {
             for j in exceptions[day]!.indices { transform(&exceptions[day]![j]) }
         }

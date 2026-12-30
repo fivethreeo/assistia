@@ -102,6 +102,8 @@ struct WeekView: View {
     @State private var editing: Int?
     @State private var choosingDate = false
     @State private var selectedDate = Date.now
+    @AppStorage("compactWeek") private var compact = true
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     private var days: [Int] {
         (store.week..<(store.week + 7)).filter { !mine || !visibleShifts($0).isEmpty }
@@ -129,6 +131,18 @@ struct WeekView: View {
                         store.person.isEmpty ? "Velg medarbeider" : "Ingen vakter denne uken",
                         systemImage: "calendar.badge.checkmark"
                     )
+                } else if compact && !mine && !typeSize.isAccessibilitySize {
+                    List(days, id: \.self) { day in
+                        if store.admin {
+                            Button { editing = day } label: {
+                                CompactDay(day: day)
+                            }.buttonStyle(.plain)
+                        } else {
+                            CompactDay(day: day)
+                        }
+                    }
+                    .listStyle(.plain)
+                    .id(store.week)
                 } else {
                     List {
                         ForEach(days, id: \.self) { day in
@@ -143,6 +157,9 @@ struct WeekView: View {
                                     Text(Days.label(day, "EEEE d. MMM").capitalized)
                                         .font(.headline)
                                         .foregroundStyle(day == Days.number(.now) ? Color.teal : .primary)
+                                    if store.plan.scheduled.contains(where: { $0.start == day }) {
+                                        Text(store.plan.active(day).name).font(.caption)
+                                    }
                                     if store.plan.exceptions[day] != nil {
                                         Image(systemName: "calendar.badge.clock")
                                             .accessibilityLabel("Datoendring")
@@ -172,6 +189,16 @@ struct WeekView: View {
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("I dag") { store.week = Days.monday(Days.number(.now)) }
+                }
+                if !mine && !typeSize.isAccessibilitySize {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button {
+                            compact.toggle()
+                        } label: {
+                            Image(systemName: compact ? "list.bullet.rectangle" : "tablecells")
+                        }
+                        .accessibilityLabel(compact ? "Vis detaljer" : "Vis kompakt uke")
+                    }
                 }
             }
             .sheet(isPresented: $choosingDate) {
@@ -207,8 +234,9 @@ struct WeekView: View {
             } label: {
                 VStack(spacing: 4) {
                     let week = Days.calendar.component(.weekOfYear, from: Days.date(store.week))
-                    let cycle = store.plan.index(store.week) / 7 + 1
-                    Text("Uke \(week) · Turnus \(cycle) av \(store.plan.weeks)")
+                    let rotation = store.plan.active(store.week)
+                    let cycle = rotation.index(store.week) / 7 + 1
+                    Text("Uke \(week) · \(rotation.name) \(cycle) av \(rotation.weeks)")
                         .font(.subheadline.weight(.semibold))
                     Text(Days.label(store.week, "d. MMM") + " – " + Days.label(store.week + 6, "d. MMM yyyy"))
                         .font(.headline).foregroundStyle(Color.primary)
@@ -220,6 +248,58 @@ struct WeekView: View {
             }.accessibilityLabel("Neste uke")
         }
         .padding(.horizontal).padding(.vertical, 10)
+    }
+}
+
+struct CompactDay: View {
+    @Environment(Store.self) private var store
+    let day: Int
+
+    var body: some View {
+        let today = day == Days.number(.now)
+        let rotation = store.plan.active(day)
+        let shifts = store.plan.shifts(day)
+        HStack(spacing: 12) {
+            VStack(spacing: 2) {
+                Text(Days.label(day, "EEE").uppercased()).font(.caption.weight(.semibold))
+                Text(Days.label(day, "d")).font(.title3.bold())
+            }
+            .frame(minWidth: 48, minHeight: 54)
+            .foregroundStyle(today ? Color.white : .primary)
+            .background(today ? Color.teal : Color.secondary.opacity(0.1), in: RoundedRectangle(cornerRadius: 13))
+            .accessibilityLabel(Days.label(day, "EEEE d. MMMM"))
+            VStack(alignment: .leading, spacing: 6) {
+                if rotation.start == day {
+                    Text(rotation.name).font(.subheadline.bold()).foregroundStyle(.teal)
+                }
+                if shifts.isEmpty { Text("Ingen vakter").foregroundStyle(.secondary) }
+                ForEach(shifts) { shift in
+                    let night = store.plan.types.first { $0.code == shift.code }?.night == true
+                    HStack {
+                        Image(systemName: night ? "moon.fill" : "sun.max.fill")
+                            .foregroundStyle(night ? Color.indigo : .orange)
+                            .frame(width: 19)
+                        Text(shift.code).font(.subheadline.weight(.medium)).foregroundStyle(.secondary)
+                        Text(shift.person ?? "Ledig").fontWeight(.semibold)
+                            .foregroundStyle(shift.person == nil ? Color.orange : .primary)
+                        if let hours = shift.hours {
+                            Spacer(minLength: 0)
+                            Text(hours).font(.caption.monospacedDigit())
+                        }
+                    }
+                }
+            }
+            Spacer(minLength: 0)
+            if store.plan.exceptions[day] != nil {
+                Image(systemName: "calendar.badge.clock").foregroundStyle(.teal)
+                    .accessibilityLabel("Datoendring")
+            }
+            if store.admin {
+                Image(systemName: "pencil").foregroundStyle(.secondary).accessibilityLabel("Rediger")
+            }
+        }
+        .padding(.vertical, 4)
+        .contentShape(Rectangle())
     }
 }
 

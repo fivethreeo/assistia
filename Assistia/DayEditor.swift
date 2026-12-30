@@ -4,38 +4,45 @@ struct DayEditor: View {
     @Environment(Store.self) private var store
     @Environment(\.dismiss) private var dismiss
     let day: Int
+    private let draftID: UUID?
+    private let initial: [Shift]
     @State private var repeating = false
     @State private var shifts: [Shift]
     @State private var draft: Shift?
     @State private var reset = false
 
-    init(day: Int, plan: Schedule) {
+    init(day: Int, plan: Schedule, rotation: Rotation? = nil) {
         self.day = day
-        _shifts = State(initialValue: plan.shifts(day))
+        draftID = rotation?.id
+        initial = rotation?.days[day] ?? plan.shifts(day)
+        _shifts = State(initialValue: initial)
     }
 
-    private var hasException: Bool { store.plan.exceptions[day] != nil }
-    private var template: [Shift] { store.plan.rotation[store.plan.index(day)] }
-    private var changed: Bool { shifts != (repeating ? template : store.plan.shifts(day)) }
+    private var hasException: Bool { draftID == nil && store.plan.exceptions[day] != nil }
+    private var template: [Shift] { store.plan.template(day) }
+    private var changed: Bool { shifts != (repeating ? template : initial) }
 
     var body: some View {
         NavigationStack {
             List {
-                Section {
-                    Picker("Endre", selection: $repeating) {
-                        Text("Kun denne datoen").tag(false)
-                        Text("Fast turnus").tag(true)
-                    }
-                    .pickerStyle(.segmented)
-                    .disabled(changed)
-                    .onChange(of: repeating) { _, value in
-                        shifts = value ? template : store.plan.shifts(day)
-                    }
-                } footer: {
-                    if repeating {
-                        Text("Endrer alle \(Days.label(day, "EEEE"))er i turnusuke \(store.plan.index(day) / 7 + 1). Datoendringer beholdes.")
-                    } else {
-                        Text("Hele dagen lagres separat og følger ikke senere endringer i fast turnus.")
+                if draftID == nil {
+                    Section {
+                        Picker("Endre", selection: $repeating) {
+                            Text("Kun denne datoen").tag(false)
+                            Text("Fast turnus").tag(true)
+                        }
+                        .pickerStyle(.segmented)
+                        .disabled(changed)
+                        .onChange(of: repeating) { _, value in
+                            shifts = value ? template : store.plan.shifts(day)
+                        }
+                    } footer: {
+                        if repeating {
+                            let rotation = store.plan.active(day)
+                            Text("Endrer \(rotation.name), uke \(rotation.index(day) / 7 + 1), hver \(Days.label(day, "EEEE")). Datoendringer beholdes.")
+                        } else {
+                            Text("Hele dagen lagres separat og følger ikke senere endringer i fast turnus.")
+                        }
                     }
                 }
                 Section("Vakter") {
@@ -64,7 +71,7 @@ struct DayEditor: View {
                         }
                 }
             }
-            .navigationTitle(Days.label(day, "d. MMMM yyyy"))
+            .navigationTitle(draftID == nil ? Days.label(day, "d. MMMM yyyy") : "Utkast · \(Days.label(day, "EEEE"))")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -73,8 +80,11 @@ struct DayEditor: View {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Lagre") {
                         var next = store.plan
-                        if repeating {
-                            next.rotation[store.plan.index(day)] = shifts
+                        if let draftID {
+                            guard let i = next.drafts.firstIndex(where: { $0.id == draftID }) else { return }
+                            next.drafts[i].days[day] = shifts
+                        } else if repeating {
+                            next.setTemplate(shifts, day: day)
                         } else {
                             next.exceptions[day] = shifts
                         }

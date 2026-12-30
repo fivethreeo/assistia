@@ -5,7 +5,7 @@ struct SettingsView: View {
     @State private var editor: Editor?
 
     private enum Editor: Identifiable {
-        case cycle, person(String?), type(ShiftType?), day(Int)
+        case cycle(Rotation), draft(UUID), person(String?), type(ShiftType?), day(Int)
         var id: String { String(describing: self) }
     }
 
@@ -23,12 +23,35 @@ struct SettingsView: View {
                 }
                 if store.admin {
                     Section {
-                        Button { editor = .cycle } label: {
-                            LabeledContent("Fast turnus", value: "\(store.plan.weeks) uker")
+                        ForEach([store.plan.base] + store.plan.scheduled) { rotation in
+                            Button { editor = .cycle(rotation) } label: {
+                                VStack(alignment: .leading) {
+                                    Text(rotation.name)
+                                    let prefix = rotation.id == store.plan.base.id ? "Grunnturnus" : "Fra"
+                                    Text("\(prefix) \(Days.label(rotation.start, "d. MMM yyyy")) · \(rotation.weeks) uker")
+                                        .font(.subheadline).foregroundStyle(.secondary)
+                                }
+                            }
                         }
-                        LabeledContent("Første mandag", value: Days.label(store.plan.anchor, "d. MMM yyyy"))
+                    } header: {
+                        Text("Publiserte turnuser")
                     } footer: {
-                        Text("Velg Rediger ved en dag i Turnus for å endre vakter.")
+                        Text("Trykk på en turnus for å lage en kopi. Rediger enkeltvakter i Turnus.")
+                    }
+                    Section("Utkast") {
+                        ForEach(store.plan.drafts) { rotation in
+                            Button { editor = .draft(rotation.id) } label: {
+                                Label(rotation.name, systemImage: "doc.text")
+                            }
+                        }
+                        Button {
+                            var next = store.plan
+                            next.drafts.append(Rotation(name: "Ny turnus", start: Days.number(.now),
+                                                        days: Array(repeating: [], count: 7)))
+                            Task { _ = await store.save(next) }
+                        } label: {
+                            Label("Nytt tomt utkast", systemImage: "plus.circle")
+                        }
                     }
                     Section("Medarbeidere") {
                         ForEach(store.plan.people, id: \.self) { person in
@@ -60,62 +83,55 @@ struct SettingsView: View {
             .navigationTitle("Innstillinger")
             .sheet(item: $editor) { item in
                 switch item {
-                case .cycle: CycleEditor(plan: store.plan)
+                case .cycle(let rotation): PublishedRotation(rotation: rotation)
+                case .draft(let id): DraftView(id: id)
                 case .person(let person): EntryEditor(person: person)
                 case .type(let type): EntryEditor(type: type)
                 case .day(let day): DayEditor(day: day, plan: store.plan)
                 }
             }
+            .modifier(SaveError())
         }
     }
 }
 
-struct CycleEditor: View {
+struct PublishedRotation: View {
     @Environment(Store.self) private var store
     @Environment(\.dismiss) private var dismiss
-    @State private var start: Date
-    @State private var weeks: Int
+    let rotation: Rotation
     @State private var confirm = false
-
-    init(plan: Schedule) {
-        _start = State(initialValue: Days.date(plan.anchor))
-        _weeks = State(initialValue: plan.weeks)
-    }
 
     var body: some View {
         NavigationStack {
             Form {
                 Section {
-                    DatePicker("Uke 1", selection: $start, displayedComponents: .date)
-                    Stepper("\(weeks) uker", value: $weeks, in: 1...52)
-                } footer: {
-                    let monday = Days.monday(Days.number(start))
-                    Text("Turnusen gjentas fra mandag \(Days.label(monday, "d. MMM yyyy")). Nye uker starter tomme. Datoendringer beholdes.")
-                }
-            }
-            .navigationTitle("Fast turnus")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Avbryt") { dismiss() }
-                }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Lagre") {
-                        if weeks < store.plan.weeks { confirm = true } else { save() }
+                    Button {
+                        var next = store.plan
+                        next.copy(rotation)
+                        Task { if await store.save(next) { dismiss() } }
+                    } label: {
+                        Label("Kopier til utkast", systemImage: "doc.on.doc")
                     }
+                } footer: {
+                    Text("Kopierer alle uker uten datoendringer. Endre startdato, lengde og vakter i utkastet før publisering.")
+                }
+                if rotation.id != store.plan.base.id {
+                    Button("Flytt tilbake til utkast", role: .destructive) { confirm = true }
+                        .confirmationDialog("Forrige turnus vil fortsette. Datoendringer beholdes.", isPresented: $confirm, titleVisibility: .visible) {
+                            Button("Flytt til utkast", role: .destructive) {
+                                var next = store.plan
+                                next.scheduled.removeAll { $0.id == rotation.id }
+                                next.drafts.append(rotation)
+                                Task { if await store.save(next) { dismiss() } }
+                            }
+                        }
                 }
             }
-            .confirmationDialog("Uker etter uke \(weeks) slettes fra fast turnus.", isPresented: $confirm, titleVisibility: .visible) {
-                Button("Forkort turnus", role: .destructive) { save() }
-            }
+            .navigationTitle(rotation.name)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { Button("Lukk") { dismiss() } }
         }
         .modifier(SaveError())
-    }
-
-    private func save() {
-        var next = store.plan
-        next.configure(start: Days.number(start), weeks: weeks)
-        Task { if await store.save(next) { dismiss() } }
     }
 }
 
@@ -152,7 +168,9 @@ struct EntryEditor: View {
     private var protectedType: Bool {
         guard isType, let original else { return false }
         return store.plan.types.count == 1 ||
-            store.plan.rotation.joined().contains { $0.code == original } ||
+            ([store.plan.base] + store.plan.scheduled + store.plan.drafts).contains { rotation in
+                rotation.days.joined().contains { $0.code == original }
+            } ||
             store.plan.exceptions.values.joined().contains { $0.code == original }
     }
 

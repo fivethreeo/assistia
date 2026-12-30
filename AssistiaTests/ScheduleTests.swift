@@ -6,24 +6,60 @@ final class ScheduleTests: XCTestCase {
         var plan = Schedule.printed()
         XCTAssertEqual(plan.shifts(-1), plan.shifts(41))
         XCTAssertEqual(plan.shifts(42), plan.shifts(0))
-        XCTAssertEqual(plan.rotation.joined().filter { $0.person == nil }.count, 4)
+        XCTAssertEqual(plan.base.days.joined().filter { $0.person == nil }.count, 4)
         XCTAssertEqual(plan.shifts(6).map(\.code), ["DVH", "NVS"])
-        plan.configure(start: 10, weeks: 3)
-        XCTAssertEqual(plan.anchor, 7)
-        XCTAssertEqual(plan.index(6), 20)
-        XCTAssertEqual(plan.index(28), 0)
+        plan.base.start = 10
+        plan.base.resize(3)
+        XCTAssertEqual(plan.base.index(6), 20)
+        XCTAssertEqual(plan.base.index(28), 0)
     }
 
     func testOneOffSurvivesTemplateAndCycleChanges() {
         var plan = Schedule.printed()
         plan.exceptions[0] = []
-        plan.rotation[0][0].person = nil
+        plan.base.days[0][0].person = nil
         XCTAssertNil(plan.shifts(42)[0].person)
-        plan.configure(start: 7, weeks: 7)
+        plan.base.start = 7
+        plan.base.resize(7)
+        plan.base.days[42] = [Shift(code: "DV")]
         XCTAssertTrue(plan.shifts(0).isEmpty)
         plan.exceptions[0] = nil
-        XCTAssertEqual(plan.shifts(0), plan.rotation[42])
-        XCTAssertTrue(plan.rotation[42].isEmpty)
+        XCTAssertEqual(plan.shifts(0), plan.base.days[42])
+    }
+
+    func testMidweekDraftAndSwitch() {
+        var plan = Schedule.printed()
+        let original = plan.base
+        plan.copy(original)
+        plan.drafts[0].start = 9
+        plan.drafts[0].days[2] = []
+        plan.exceptions[10] = []
+        XCTAssertEqual(plan.active(9), original)
+        XCTAssertFalse(plan.shifts(9).isEmpty)
+        let id = plan.drafts[0].id
+        plan.publish(id, replaceAll: false, keepExceptions: true)
+        XCTAssertEqual(plan.active(8), original)
+        XCTAssertEqual(plan.active(9).id, id)
+        XCTAssertTrue(plan.shifts(9).isEmpty)
+        XCTAssertTrue(plan.shifts(10).isEmpty)
+        XCTAssertEqual(plan.shifts(14), original.days[7])
+    }
+
+    func testRemovalIsLimitedToPublishedInterval() {
+        var plan = Schedule.printed()
+        for day in [14, 9] {
+            plan.copy(plan.base)
+            plan.drafts[0].start = day
+            plan.exceptions = [8: [], 9: [], 13: [], 14: []]
+            plan.publish(plan.drafts[0].id, replaceAll: false, keepExceptions: false)
+        }
+        XCTAssertEqual(plan.exceptions.keys.sorted(), [8, 14])
+        plan.copy(plan.base)
+        let id = plan.drafts[0].id
+        plan.publish(id, replaceAll: true, keepExceptions: false)
+        XCTAssertEqual(plan.active(-100).id, id)
+        XCTAssertTrue(plan.exceptions.isEmpty)
+        XCTAssertEqual(plan.drafts.count, 3)
     }
 
     func testOvernightSplit() throws {
@@ -35,6 +71,15 @@ final class ScheduleTests: XCTestCase {
         XCTAssertNotEqual(parts[0].id, parts[1].id)
         for minute in [1200, 480, 720] {
             XCTAssertNil(shift.split(at: minute, secondPerson: nil))
+        }
+
+        func testOverlapAcrossCycleBoundaryButNotAtHandoff() {
+            var rotation = Schedule.printed().base
+            rotation.days[41] = [Shift(code: "NV", person: "Liv", start: 1200, end: 480)]
+            rotation.days[0] = [Shift(code: "DV", person: "Liv", start: 480, end: 960)]
+            XCTAssertTrue(rotation.overlappingDays.isEmpty)
+            rotation.days[0][0].start = 450
+            XCTAssertEqual(rotation.overlappingDays, [0, 41])
         }
     }
 
