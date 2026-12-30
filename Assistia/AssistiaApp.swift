@@ -1,0 +1,254 @@
+import SwiftUI
+
+@MainActor @Observable
+final class Store {
+    private let service: any ScheduleService
+    private(set) var plan = Schedule.printed()
+    private(set) var ready = false
+    private(set) var saving = false
+    var failure: String?
+    var admin = false
+    var week = Days.monday(Days.number(.now))
+    var person = UserDefaults.standard.string(forKey: "person") ?? "" {
+        didSet { UserDefaults.standard.set(person, forKey: "person") }
+    }
+
+    init(service: any ScheduleService = MockServer()) {
+        self.service = service
+    }
+
+    func load() async {
+        failure = nil
+        do {
+            plan = try await service.load()
+            ready = true
+        } catch {
+            failure = error.localizedDescription
+        }
+    }
+
+    func save(_ next: Schedule) async -> Bool {
+        guard admin, !saving else { return false }
+        saving = true
+        defer { saving = false }
+        do {
+            try await service.save(next)
+            plan = next
+            return true
+        } catch {
+            failure = error.localizedDescription
+            return false
+        }
+    }
+}
+
+@main
+struct AssistiaApp: App {
+    @State private var store = Store()
+
+    var body: some Scene {
+        WindowGroup {
+            Group {
+                if store.ready {
+                    TabView {
+                        WeekView(mine: false)
+                            .tabItem { Label("Turnus", systemImage: "calendar") }
+                        WeekView(mine: true)
+                            .tabItem { Label("Mine vakter", systemImage: "person.fill") }
+                        SettingsView()
+                            .tabItem { Label("Innstillinger", systemImage: "gearshape") }
+                    }
+                } else if let failure = store.failure {
+                    ContentUnavailableView {
+                        Label("Kan ikke lese turnusen", systemImage: "exclamationmark.triangle")
+                    } description: {
+                        Text(failure)
+                    } actions: {
+                        Button("Prøv igjen") { Task { await store.load() } }
+                    }
+                } else {
+                    ProgressView()
+                }
+            }
+            .environment(store)
+            .environment(\.locale, Locale(identifier: "nb_NO"))
+            .tint(Color.teal)
+            .task { if !store.ready { await store.load() } }
+        }
+    }
+}
+
+struct SaveError: ViewModifier {
+    @Environment(Store.self) private var store
+
+    func body(content: Content) -> some View {
+        content
+            .disabled(store.saving)
+            .interactiveDismissDisabled(store.saving)
+            .alert("Kunne ikke lagre", isPresented: Binding(
+                get: { store.failure != nil },
+                set: { if !$0 { store.failure = nil } }
+            )) {
+                Button("OK") {}
+            } message: {
+                Text(store.failure ?? "")
+            }
+    }
+}
+
+struct WeekView: View {
+    @Environment(Store.self) private var store
+    let mine: Bool
+    @State private var editing: Int?
+    @State private var choosingDate = false
+    @State private var selectedDate = Date.now
+
+    private var days: [Int] {
+        (store.week..<(store.week + 7)).filter { !mine || !visibleShifts($0).isEmpty }
+    }
+
+    private func visibleShifts(_ day: Int) -> [Shift] {
+        store.plan.shifts(day).filter { !mine || $0.person == store.person }
+    }
+
+    var body: some View {
+        @Bindable var store = store
+        NavigationStack {
+            VStack(spacing: 0) {
+                weekHeader
+                if mine {
+                    Picker("Vis vakter for", selection: $store.person) {
+                        Text("Velg medarbeider").tag("")
+                        ForEach(store.plan.people, id: \.self) { Text($0).tag($0) }
+                    }
+                    .pickerStyle(.menu)
+                    .padding(.bottom, 6)
+                }
+                if days.isEmpty {
+                    ContentUnavailableView(
+                        store.person.isEmpty ? "Velg medarbeider" : "Ingen vakter denne uken",
+                        systemImage: "calendar.badge.checkmark"
+                    )
+                } else {
+                    List {
+                        ForEach(days, id: \.self) { day in
+                            Section {
+                                let shifts = visibleShifts(day)
+                                if shifts.isEmpty {
+                                    Text("Ingen vakter").foregroundStyle(.secondary)
+                                }
+                                ForEach(shifts) { ShiftRow(shift: $0) }
+                            } header: {
+                                HStack {
+                                    Text(Days.label(day, "EEEE d. MMM").capitalized)
+                                        .font(.headline)
+                                        .foregroundStyle(day == Days.number(.now) ? Color.teal : .primary)
+                                    if store.plan.exceptions[day] != nil {
+                                        Image(systemName: "calendar.badge.clock")
+                                            .accessibilityLabel("Datoendring")
+                                    }
+                                    Spacer()
+                                    if store.admin && !mine {
+                                        Button("Rediger") { editing = day }
+                                            .font(.subheadline.weight(.medium))
+                                    }
+                                }
+                                .textCase(nil)
+                            }
+                        }
+                    }
+                    .listSectionSpacing(.compact)
+                    .id(store.week)
+                }
+            }
+            .navigationTitle(mine ? "Mine vakter" : "Turnus")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    if store.admin {
+                        Label("Admin", systemImage: "pencil.circle.fill")
+                            .labelStyle(.titleAndIcon).font(.subheadline).foregroundStyle(.teal)
+                    }
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("I dag") { store.week = Days.monday(Days.number(.now)) }
+                }
+            }
+            .sheet(isPresented: $choosingDate) {
+                NavigationStack {
+                    DatePicker("Dato", selection: $selectedDate, displayedComponents: .date)
+                        .datePickerStyle(.graphical).padding()
+                        .navigationTitle("Gå til dato")
+                        .navigationBarTitleDisplayMode(.inline)
+                        .toolbar {
+                            Button("Vis uke") {
+                                store.week = Days.monday(Days.number(selectedDate))
+                                choosingDate = false
+                            }
+                        }
+                }
+                .presentationDetents([.medium, .large])
+            }
+            .sheet(isPresented: Binding(get: { editing != nil }, set: { if !$0 { editing = nil } })) {
+                if let editing { DayEditor(day: editing, plan: store.plan) }
+            }
+        }
+    }
+
+    private var weekHeader: some View {
+        HStack {
+            Button { store.week -= 7 } label: {
+                Image(systemName: "chevron.left").frame(width: 44, height: 44)
+            }.accessibilityLabel("Forrige uke")
+            Spacer()
+            Button {
+                selectedDate = Days.date(store.week)
+                choosingDate = true
+            } label: {
+                VStack(spacing: 4) {
+                    let week = Days.calendar.component(.weekOfYear, from: Days.date(store.week))
+                    let cycle = store.plan.index(store.week) / 7 + 1
+                    Text("Uke \(week) · Turnus \(cycle) av \(store.plan.weeks)")
+                        .font(.subheadline.weight(.semibold))
+                    Text(Days.label(store.week, "d. MMM") + " – " + Days.label(store.week + 6, "d. MMM yyyy"))
+                        .font(.headline).foregroundStyle(Color.primary)
+                }
+            }
+            Spacer()
+            Button { store.week += 7 } label: {
+                Image(systemName: "chevron.right").frame(width: 44, height: 44)
+            }.accessibilityLabel("Neste uke")
+        }
+        .padding(.horizontal).padding(.vertical, 10)
+    }
+}
+
+struct ShiftRow: View {
+    @Environment(Store.self) private var store
+    let shift: Shift
+
+    var body: some View {
+        let type = store.plan.types.first { $0.code == shift.code }
+        let night = type?.night == true
+        let color: Color = night ? .indigo : .orange
+        HStack(spacing: 12) {
+            Image(systemName: night ? "moon.stars.fill" : "sun.max.fill")
+                .foregroundStyle(color)
+                .frame(width: 38, height: 38)
+                .background(color.opacity(0.12), in: Circle())
+            VStack(alignment: .leading, spacing: 3) {
+                Text(shift.person ?? "Ledig")
+                    .font(.body.weight(.semibold))
+                    .foregroundStyle(shift.person == nil ? Color.orange : .primary)
+                Text(shift.code + " · " + (type?.name ?? ""))
+                    .font(.subheadline).foregroundStyle(.secondary)
+            }
+            Spacer(minLength: 0)
+            if let hours = shift.hours {
+                Text(hours).font(.subheadline.monospacedDigit())
+            }
+        }
+        .padding(.vertical, 3)
+        .accessibilityElement(children: .combine)
+    }
+}

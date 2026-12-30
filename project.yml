@@ -1,0 +1,37 @@
+name: Assistia
+options:
+  deploymentTarget:
+    iOS: "17.0"
+  developmentLanguage: nb
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    GENERATE_INFOPLIST_FILE: YES
+targets:
+  Assistia:
+    type: application
+    platform: iOS
+    sources: [Assistia]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: no.assistia.ios
+        INFOPLIST_KEY_UILaunchScreen_Generation: YES
+        INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
+        INFOPLIST_KEY_CFBundleDevelopmentRegion: nb
+        TARGETED_DEVICE_FAMILY: "1,2"
+  AssistiaTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources: [AssistiaTests]
+    dependencies:
+      - target: Assistia
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: no.assistia.tests
+schemes:
+  Assistia:
+    build:
+      targets:
+        Assistia: all
+    test:
+      targets: [AssistiaTests]

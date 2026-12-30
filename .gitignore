@@ -1,0 +1,5 @@
+*.JPEG
+Assistia/LocalRoster.json
+*.xcodeproj/
+DerivedData/
+.DS_Store
