@@ -155,6 +155,7 @@ struct SaveError: ViewModifier {
 }
 
 struct WeekView: View {
+    private static let weekLimit = 365_000 / 7
     @Environment(Store.self) private var store
     let mine: Bool
     @State private var editing: Int?
@@ -163,8 +164,10 @@ struct WeekView: View {
     @AppStorage("compactWeek") private var compact = true
     @Environment(\.dynamicTypeSize) private var typeSize
 
-    private var days: [Int] {
-        (store.week..<(store.week + 7)).filter { !mine || !visibleShifts($0).isEmpty }
+    private var weekPosition: Binding<Int?> {
+        Binding(get: { store.week / 7 }, set: { index in
+            if let index { store.week = index * 7 }
+        })
     }
 
     private func visibleShifts(_ day: Int) -> [Shift] {
@@ -201,99 +204,23 @@ struct WeekView: View {
                     .pickerStyle(.menu)
                     .padding(.bottom, 6)
                 }
-                if days.isEmpty {
-                    ContentUnavailableView(
-                        store.person.isEmpty ? "Velg medarbeider" : "Ingen vakter denne uken",
-                        systemImage: "calendar.badge.checkmark"
-                    )
-                } else if compact && !mine && !typeSize.isAccessibilitySize {
-                    List(days, id: \.self) { day in
-                        if store.admin || !store.official {
-                            Button { editing = day } label: {
-                                CompactDay(day: day)
-                            }.buttonStyle(.plain)
-                        } else {
-                            CompactDay(day: day)
+                ScrollView(.horizontal) {
+                    LazyHStack(spacing: 0) {
+                        ForEach(-Self.weekLimit...Self.weekLimit, id: \.self) { index in
+                            weekPage(index * 7)
+                                .containerRelativeFrame([.horizontal, .vertical])
                         }
                     }
-                    .listStyle(.plain)
-                    .id(store.week)
-                } else {
-                    List {
-                        ForEach(days, id: \.self) { day in
-                            Section {
-                                let shifts = visibleShifts(day)
-                                if shifts.isEmpty {
-                                    Text("Ingen vakter").foregroundStyle(.secondary)
-                                }
-                                ForEach(shifts) { ShiftRow(shift: $0) }
-                            } header: {
-                                HStack {
-                                    Text(Days.label(day, "EEEE d. MMM").capitalized)
-                                        .font(.headline)
-                                        .foregroundStyle(day == Days.number(.now) ? Color.teal : .primary)
-                                    if store.plan.scheduled.contains(where: { $0.start == day }) {
-                                        Text(store.plan.active(day).name).font(.caption)
-                                    }
-                                    if store.plan.exceptions[day] != nil {
-                                        Image(systemName: "calendar.badge.clock")
-                                            .accessibilityLabel("Datoendring")
-                                    }
-                                    Spacer()
-                                    if !store.official && store.plan.internalDays[day] != nil {
-                                        Text("Internt").foregroundStyle(.orange)
-                                    }
-                                    if !store.official || (store.admin && !mine) {
-                                        Button(store.admin ? "Rediger" : "Foreslå") { editing = day }
-                                            .font(.subheadline.weight(.medium))
-                                    }
-                                }
-                                .textCase(nil)
-                            }
-                        }
-                    }
-                    .listSectionSpacing(.compact)
-                    .id(store.week)
+                    .scrollTargetLayout()
                 }
+                .scrollIndicators(.hidden, axes: .horizontal)
+                .scrollTargetBehavior(.paging)
+                .scrollPosition(id: weekPosition)
             }
             .navigationTitle(mine ? "Mine vakter" : "Turnus")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    if store.admin {
-                        Label("Admin", systemImage: "pencil.circle.fill")
-                            .labelStyle(.titleAndIcon).font(.subheadline).foregroundStyle(.teal)
-                    }
-                }
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button("I dag") { store.week = Days.monday(Days.number(.now)) }
-                }
-                if !mine && !typeSize.isAccessibilitySize {
-                    ToolbarItem(placement: .topBarTrailing) {
-                        Button {
-                            compact.toggle()
-                        } label: {
-                            Image(systemName: compact ? "list.bullet.rectangle" : "tablecells")
-                        }
-                        .accessibilityLabel(compact ? "Vis detaljer" : "Vis kompakt uke")
-                    }
-                }
-            }
-            .sheet(isPresented: $choosingDate) {
-                NavigationStack {
-                    DatePicker("Dato", selection: $selectedDate, displayedComponents: .date)
-                        .datePickerStyle(.graphical).padding()
-                        .navigationTitle("Gå til dato")
-                        .navigationBarTitleDisplayMode(.inline)
-                        .toolbar {
-                            Button("Vis uke") {
-                                store.week = Days.monday(Days.number(selectedDate))
-                                choosingDate = false
-                            }
-                        }
-                }
-                .presentationDetents([.medium, .large])
-            }
+            .toolbar { weekToolbar }
+            .sheet(isPresented: $choosingDate) { datePicker }
             .onChange(of: editing) { _, value in store.editingSchedule = value != nil }
             .sheet(isPresented: Binding(get: { editing != nil }, set: { if !$0 { editing = nil } })) {
                 if let editing {
@@ -304,11 +231,109 @@ struct WeekView: View {
         }
     }
 
+    @ViewBuilder
+    private func weekPage(_ monday: Int) -> some View {
+        let days = (monday..<(monday + 7)).filter { !mine || !visibleShifts($0).isEmpty }
+        if days.isEmpty {
+            ContentUnavailableView(
+                store.person.isEmpty ? "Velg medarbeider" : "Ingen vakter denne uken",
+                systemImage: "calendar.badge.checkmark"
+            )
+        } else if compact && !mine && !typeSize.isAccessibilitySize {
+            List(days, id: \.self) { day in
+                if store.admin || !store.official {
+                    Button { editing = day } label: {
+                        CompactDay(day: day)
+                    }.buttonStyle(.plain)
+                } else {
+                    CompactDay(day: day)
+                }
+            }
+            .listStyle(.plain)
+        } else {
+            List {
+                ForEach(days, id: \.self) { day in
+                    Section {
+                        let shifts = visibleShifts(day)
+                        if shifts.isEmpty {
+                            Text("Ingen vakter").foregroundStyle(.secondary)
+                        }
+                        ForEach(shifts) { ShiftRow(shift: $0) }
+                    } header: {
+                        HStack {
+                            Text(Days.label(day, "EEEE d. MMM").capitalized)
+                                .font(.headline)
+                                .foregroundStyle(day == Days.number(.now) ? Color.teal : .primary)
+                            if store.plan.scheduled.contains(where: { $0.start == day }) {
+                                Text(store.plan.active(day).name).font(.caption)
+                            }
+                            if store.plan.exceptions[day] != nil {
+                                Image(systemName: "calendar.badge.clock")
+                                    .accessibilityLabel("Datoendring")
+                            }
+                            Spacer()
+                            if !store.official && store.plan.internalDays[day] != nil {
+                                Text("Internt").foregroundStyle(.orange)
+                            }
+                            if !store.official || (store.admin && !mine) {
+                                Button(store.admin ? "Rediger" : "Foreslå") { editing = day }
+                                    .font(.subheadline.weight(.medium))
+                            }
+                        }
+                        .textCase(nil)
+                    }
+                }
+            }
+            .listSectionSpacing(.compact)
+        }
+    }
+
+    @ToolbarContentBuilder
+    private var weekToolbar: some ToolbarContent {
+        ToolbarItem(placement: .topBarLeading) {
+            if store.admin {
+                Label("Admin", systemImage: "pencil.circle.fill")
+                    .labelStyle(.titleAndIcon).font(.subheadline).foregroundStyle(.teal)
+            }
+        }
+        ToolbarItem(placement: .topBarTrailing) {
+            Button("I dag") { store.week = Days.monday(Days.number(.now)) }
+        }
+        if !mine && !typeSize.isAccessibilitySize {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button {
+                    compact.toggle()
+                } label: {
+                    Image(systemName: compact ? "list.bullet.rectangle" : "tablecells")
+                }
+                .accessibilityLabel(compact ? "Vis detaljer" : "Vis kompakt uke")
+            }
+        }
+    }
+
+    private var datePicker: some View {
+        NavigationStack {
+            DatePicker("Dato", selection: $selectedDate, displayedComponents: .date)
+                .datePickerStyle(.graphical).padding()
+                .navigationTitle("Gå til dato")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    Button("Vis uke") {
+                        let monday = Days.monday(Days.number(selectedDate))
+                        store.week = min(Self.weekLimit * 7, max(-Self.weekLimit * 7, monday))
+                        choosingDate = false
+                    }
+                }
+        }
+        .presentationDetents([.medium, .large])
+    }
+
     private var weekHeader: some View {
         HStack {
-            Button { store.week -= 7 } label: {
+            Button { withAnimation { store.week -= 7 } } label: {
                 Image(systemName: "chevron.left").frame(width: 44, height: 44)
             }.accessibilityLabel("Forrige uke")
+                .disabled(store.week <= -Self.weekLimit * 7)
             Spacer()
             Button {
                 selectedDate = Days.date(store.week)
@@ -325,9 +350,10 @@ struct WeekView: View {
                 }
             }
             Spacer()
-            Button { store.week += 7 } label: {
+            Button { withAnimation { store.week += 7 } } label: {
                 Image(systemName: "chevron.right").frame(width: 44, height: 44)
             }.accessibilityLabel("Neste uke")
+                .disabled(store.week >= Self.weekLimit * 7)
         }
         .padding(.horizontal).padding(.vertical, 10)
     }

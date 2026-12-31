@@ -12,6 +12,9 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PagerState
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
@@ -25,6 +28,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import java.time.LocalDate
 import java.time.temporal.ChronoUnit
 
@@ -75,10 +79,12 @@ class MainActivity : FragmentActivity() {
     }
 }
 
+private const val EPOCH_PAGE = 365000 / 7
+
 @Composable
 private fun Assistia(store: Store) {
     var tab by remember { mutableIntStateOf(0) }
-    var week by remember { mutableIntStateOf(monday(today())) }
+    val weeks = rememberPagerState(initialPage = EPOCH_PAGE + monday(today()) / 7) { 2 * EPOCH_PAGE + 1 }
     var official by remember { mutableStateOf(false) }
     val tabs = listOf("Turnus", "Mine", "Bytter", "Innstillinger")
     if (!store.online) {
@@ -111,7 +117,7 @@ private fun Assistia(store: Store) {
                 color = MaterialTheme.colorScheme.error)
             key(store.online, tab) {
                 when (tab) {
-                    0, 1 -> Week(store, tab == 1, week, { week = it }, official, { official = it })
+                    0, 1 -> Week(store, tab == 1, weeks, official, { official = it })
                     2 -> Requests(store)
                     else -> Settings(store)
                 }
@@ -189,8 +195,17 @@ fun ShiftLine(shift: Shift, plan: Plan) {
 }
 
 @Composable
-private fun Week(store: Store, mine: Boolean, week: Int, navigate: (Int) -> Unit, official: Boolean, mode: (Boolean) -> Unit) {
+private fun Week(store: Store, mine: Boolean, weeks: PagerState, official: Boolean, mode: (Boolean) -> Unit) {
     val plan = store.plan
+    val week = (weeks.currentPage - EPOCH_PAGE) * 7
+    val scope = rememberCoroutineScope()
+    fun navigate(day: Int) {
+        val target = (EPOCH_PAGE + day / 7).coerceIn(0, weeks.pageCount - 1)
+        scope.launch {
+            if (kotlin.math.abs(target - weeks.currentPage) == 1) weeks.animateScrollToPage(target)
+            else weeks.scrollToPage(target)
+        }
+    }
     var editing by remember { mutableStateOf<Int?>(null) }
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
         FilterChip(selected = !official, onClick = { mode(false) }, label = { Text("Arbeidsplan") })
@@ -208,14 +223,16 @@ private fun Week(store: Store, mine: Boolean, week: Int, navigate: (Int) -> Unit
     Text("${rotation.name} · Uke ${rotation.slot(week) / 7 + 1} av ${rotation.days.size / 7}",
         style = MaterialTheme.typography.labelLarge)
     if (mine) Choice(store.person ?: "Velg medarbeider", plan.people) { store.person = plan.people[it] }
-    val days = (week..week + 6).associateWith { day ->
-        (if (official) plan.official(day) else plan.working(day)).filter {
-            !mine || (store.person != null && it.person == store.person)
-        }
-    }.filterValues { !mine || it.isNotEmpty() }
-    if (days.isEmpty()) Text("Ingen vakter å vise", Modifier.padding(20.dp))
-    key(week) {
-        LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(vertical = 8.dp)) {
+    HorizontalPager(state = weeks, modifier = Modifier.fillMaxSize(), pageSpacing = 16.dp,
+        verticalAlignment = Alignment.Top) { page ->
+        val start = (page - EPOCH_PAGE) * 7
+        val days = (start..start + 6).associateWith { day ->
+            (if (official) plan.official(day) else plan.working(day)).filter {
+                !mine || (store.person != null && it.person == store.person)
+            }
+        }.filterValues { !mine || it.isNotEmpty() }
+        if (days.isEmpty()) Text("Ingen vakter å vise", Modifier.padding(20.dp))
+        else LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(vertical = 8.dp)) {
             items(days.keys.toList()) { day ->
                 val internal = !official && plan.internalDays.containsKey(day)
                 Card(Modifier.fillMaxWidth().clickable(enabled = !official || store.admin) { editing = day },
@@ -235,7 +252,7 @@ private fun Week(store: Store, mine: Boolean, week: Int, navigate: (Int) -> Unit
                                 else -> ""
                             }, color = MaterialTheme.colorScheme.primary)
                         }
-                        if (plan.active(day).id != rotation.id) Text(plan.active(day).name)
+                        if (plan.active(day).id != plan.active(start).id) Text(plan.active(day).name)
                         if (days.getValue(day).isEmpty()) Text("Ingen vakter")
                         days.getValue(day).forEach { ShiftLine(it, plan) }
                     }
