@@ -75,13 +75,29 @@ nav { padding-bottom: .85rem; border-bottom: 1px solid var(--border); }
 .week button.shift:disabled { cursor: not-allowed; }
 .week button.shift:enabled:hover { background: #e7f6f3; }
 .week button.shift[aria-pressed=true] { background: #d7f2ec; box-shadow: 0 0 0 2px var(--teal); }
-.day { padding: 1rem; display: grid; gap: .85rem; grid-template-columns: 10rem 1fr auto; align-items: center; }
+.day { padding: 1rem; gap: .85rem; grid-template-columns: 10rem 1fr auto; align-items: center; }
+.day:not(.stack) { display: grid; }
 .day + .day { border-top: 1px solid var(--border); }
 .today { background: #eaf7f4; box-shadow: inset .3rem 0 var(--teal); }
 .shift, .week button.shift { border-left: .25rem solid #e7a23c; padding-left: .75rem; }
 .night, .week button.shift.night { border-color: #646bc2; }
 .shift span { display: block; font-variant-numeric: tabular-nums; }
 .day .grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); }
+.overview {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
+    gap: 1px;
+    background: var(--border);
+}
+.overview .day {
+    align-items: stretch;
+    padding: .65rem;
+    border: 0;
+    overflow-wrap: anywhere;
+}
+.overview .day:not(.today) { background: white; }
+.overview .day .grid { grid-template-columns: 1fr; }
+.overview .day > button { margin-top: auto; }
+.overview .day:only-child { grid-column: 1 / -1; }
 dialog { width: min(94vw, 48rem); max-height: 90dvh; padding-block-start: 0; }
 dialog::backdrop { background: #0e273a80; }
 dialog header { position: sticky; top: 0; background: white; padding-block: 1rem; z-index: 1; }

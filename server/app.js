@@ -20,6 +20,7 @@ const pending = r => r.status === 'Venter på svar';
 const colors = ['Blå', 'Grønn', 'Gul', 'Rød', 'Lilla', 'Turkis', 'Oransje', 'Rosa'];
 let session, plan, busy = false, polling = false, dirty = false;
 let week = monday(today()), tab = 'Turnus', official = false, person = '';
+let sixWeeks = false;
 let swapSelection = null;
 let invite = location.pathname === endpoint + 'invite' ? location.hash.slice(1) : '';
 if (invite) history.replaceState(null, '', endpoint);
@@ -156,6 +157,7 @@ function signOut() {
     person = '';
     tab = 'Turnus';
     official = false;
+    sixWeeks = false;
     week = monday(today());
     closeEditor();
     render();
@@ -240,12 +242,21 @@ async function exportPDF() {
     setTimeout(() => URL.revokeObjectURL(link.href), 60000);
 }
 function navigate(day) {
-    week = monday(day);
+    const anchor = monday(active(day).start);
+    week = sixWeeks ? anchor + 42 * Math.floor((day - anchor) / 42) : monday(day);
     render();
+}
+function stepPeriod(direction) {
+    week += direction * (sixWeeks ? 42 : 7);
+    render();
+}
+function changePeriod(expanded) {
+    if (sixWeeks === expanded) return;
+    sixWeeks = expanded;
+    navigate(!expanded && today() >= week && today() < week + 42 ? today() : week);
 }
 function schedule() {
     const mine = tab === 'Mine vakter';
-    const r = active(week);
     const picker = dateInput(week, navigate);
     picker.setAttribute('aria-label', 'Gå til dato');
     const view = stack(
@@ -253,10 +264,11 @@ function schedule() {
             toggle('Offisiell', official, () => { official = true; render(); })),
             mine ? label('Vis vakter for', select([['', 'Velg medarbeider'], ...plan.people], person, value => { person = value; render(); }))
                 : button('Eksporter PDF · 6 uker', exportPDF)),
-        spread(el('div', 'stack tight', el('h1', '', `${format(week, {day: 'numeric', month: 'short'})} – ${format(week + 6)}`),
-            muted(`${r.name} · Turnusuke ${Math.floor(slot(r, week) / 7) + 1} av ${r.days.length / 7}`)),
-            row(button('‹ Forrige', () => navigate(week - 7)), button('I dag', () => navigate(today())),
-                button('Neste ›', () => navigate(week + 7)), picker)),
+        spread(row(toggle('1 uke', !sixWeeks, () => changePeriod(false)), toggle('6 uker', sixWeeks, () => changePeriod(true))),
+            row(button('‹ Forrige', () => stepPeriod(-1)), button('I dag', () => navigate(today())),
+                button('Neste ›', () => stepPeriod(1)), picker)),
+        el('div', 'stack tight', el('h1', '', `${format(week, {day: 'numeric', month: 'short'})} – ${format(week + (sixWeeks ? 41 : 6))}`),
+            !sixWeeks && muted(weekLabel(week))),
         el('p', official ? 'scope official' : 'scope internal', official
             ? 'Offisiell turnus · uten interne bytter'
             : 'Arbeidsplan · inkluderer godkjente interne endringer'));
@@ -267,18 +279,32 @@ function schedule() {
         view.append(row((session.admin || !official) && button('Bytt vakter', () => { swapSelection = new Map(); render(); }, 'primary'),
             mine && button(`Forespørsler (${count})`, () => { tab = 'Bytter'; render(); })));
     }
-    const list = el('section', 'week box stack');
-    for (let day = week; day < week + 7; day++) {
+    for (let start = week; start < week + (sixWeeks ? 42 : 7); start += 7) {
+        if (sixWeeks) view.append(el('h2', '', `${weekLabel(start)} · ${format(start, {day: 'numeric', month: 'short'})} – ${format(start + 6)}`));
+        view.append(weekList(start, mine));
+    }
+    return view;
+}
+
+function weekLabel(day) {
+    const rotation = active(day);
+    return `${rotation.name} · Turnusuke ${Math.floor(slot(rotation, day) / 7) + 1} av ${rotation.days.length / 7}`;
+}
+
+function weekList(monday, mine) {
+    const r = active(monday);
+    const list = el('section', sixWeeks ? 'week box grid overview' : 'week box stack');
+    for (let day = monday; day < monday + 7; day++) {
         const items = (official ? published(day) : working(day)).filter(s => swapSelection || !mine || (person && s.person === person));
         if (mine && !items.length) continue;
-        const title = el('div', 'stack tight', el('strong', '', format(day, {weekday: 'long', day: 'numeric', month: 'short'})));
+        const title = el('div', 'stack tight', el('strong', '', format(day, {weekday: sixWeeks ? 'short' : 'long', day: 'numeric', month: 'short'})));
         if (!official && plan.internalDays[day]) title.append(el('span', 'badge internal', 'Internt endret'));
         if (plan.exceptions[day]) title.append(el('span', 'badge official', 'Datoendring'));
         if (active(day) !== r) title.append(muted(active(day).name));
-        const edit = session.admin || !official ? button(session.admin ? (official ? 'Rediger offisielt' : 'Rediger internt') : 'Foreslå',
+        const edit = session.admin || !official ? button(session.admin ? (sixWeeks ? 'Rediger' : official ? 'Rediger offisielt' : 'Rediger internt') : 'Foreslå',
             () => official ? editOfficial(day) : proposal(day)) : null;
         if (swapSelection && edit) edit.classList.add('reserved');
-        list.append(el('article', day === today() ? 'day today' : 'day', title,
+        list.append(el('article', `day${sixWeeks ? ' stack' : ''}${day === today() ? ' today' : ''}`, title,
             shifts(items, swapSelection ? day : null), edit));
     }
     if (!list.childElementCount) list.append(el('p', 'day', person ? 'Ingen vakter denne uken.' : 'Velg medarbeider.'));
@@ -287,10 +313,12 @@ function schedule() {
     list.ontouchend = event => {
         if (!start || busy) return;
         const end = event.changedTouches[0], dx = end.clientX - start.clientX;
-        if (Math.abs(dx) > Math.max(70, 2 * Math.abs(end.clientY - start.clientY))) navigate(week - Math.sign(dx) * 7);
+        if (Math.abs(dx) > Math.max(70, 2 * Math.abs(end.clientY - start.clientY))) {
+            stepPeriod(-Math.sign(dx));
+            if (sixWeeks) $('.overview').previousElementSibling.scrollIntoView();
+        }
     };
-    view.append(list);
-    return view;
+    return list;
 }
 
 function render() {
