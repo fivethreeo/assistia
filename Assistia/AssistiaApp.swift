@@ -11,10 +11,25 @@ final class Store {
     var invitation: InvitationLink?
     var admin: Bool { shared?.admin == true }
     var official = false
-    var week = Days.monday(Days.number(.now))
+    private(set) var weekAnchor: Int
+    var week: Int {
+        didSet {
+            if abs(week - weekAnchor) >= 4 * 7 { weekAnchor = week }
+        }
+    }
     var person = ""
 
-    private func apply(_ session: SharedSchedule) {
+    init() {
+        let monday = Days.monday(Days.number(.now))
+        week = monday
+        weekAnchor = monday
+    }
+
+    var weekPages: [Int] {
+        (-4...4).map { weekAnchor + $0 * 7 }.filter { abs($0) <= 365_000 }
+    }
+
+    func apply(_ session: SharedSchedule) {
         syncPaused = false
         shared = session
         person = plan.people.contains(person) ? person : (session.employee ?? "")
@@ -164,12 +179,6 @@ struct WeekView: View {
     @AppStorage("compactWeek") private var compact = true
     @Environment(\.dynamicTypeSize) private var typeSize
 
-    private var weekPosition: Binding<Int?> {
-        Binding(get: { store.week / 7 }, set: { index in
-            if let index { store.week = index * 7 }
-        })
-    }
-
     private func visibleShifts(_ day: Int) -> [Shift] {
         let shifts = store.official ? store.plan.shifts(day) : store.plan.working(day)
         return shifts.filter { !mine || $0.person == store.person }
@@ -204,18 +213,13 @@ struct WeekView: View {
                     .pickerStyle(.menu)
                     .padding(.bottom, 6)
                 }
-                ScrollView(.horizontal) {
-                    LazyHStack(spacing: 0) {
-                        ForEach(-Self.weekLimit...Self.weekLimit, id: \.self) { index in
-                            weekPage(index * 7)
-                                .containerRelativeFrame([.horizontal, .vertical])
-                        }
+                TabView(selection: $store.week) {
+                    ForEach(store.weekPages, id: \.self) { monday in
+                        weekPage(monday).tag(monday)
                     }
-                    .scrollTargetLayout()
                 }
-                .scrollIndicators(.hidden, axes: .horizontal)
-                .scrollTargetBehavior(.paging)
-                .scrollPosition(id: weekPosition)
+                .tabViewStyle(.page(indexDisplayMode: .never))
+                .id(store.weekAnchor)
             }
             .navigationTitle(mine ? "Mine vakter" : "Turnus")
             .navigationBarTitleDisplayMode(.inline)

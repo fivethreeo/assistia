@@ -40,6 +40,7 @@ struct SettingsView: View {
                                 remember = false
                             }
                         }.disabled(login.isEmpty || password.isEmpty)
+                        if store.saving { ProgressView("Logger inn …") }
                         if biometricLogin {
                             Button("Logg inn med Face ID eller Touch ID") {
                                 Task {

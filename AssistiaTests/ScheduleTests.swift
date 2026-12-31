@@ -66,7 +66,7 @@ final class ScheduleTests: XCTestCase {
     }
 }
 
-private extension Schedule {
+extension Schedule {
     static func printed() -> Schedule {
         let rows: [[(String?, String?)]] = [
             [("Emil","Noah"), ("Emil","Noah"), ("Sara",nil), ("Sara",nil),
