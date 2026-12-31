@@ -705,12 +705,7 @@ function editDraft(draft, existing) {
     function draw() {
         const weeks = draft.days.length / 7;
         const index = slot(draft, first) / 7;
-        const selector = select(Array.from({length: weeks}, (_, i) => [i, `Uke ${i + 1} av ${weeks}`]), index, value => {
-            expanded = false;
-            jump(first + (Number(value) - index) * 7);
-        });
-        selector.oninput = event => event.stopPropagation();
-        const controls = row(label('Turnusuke', selector));
+        const controls = row();
         if (!selection && weeks < 52) controls.append(button('+ Uke', () => {
             draft.days.push(...Array.from({length: 7}, () => []));
             dirty = true;
