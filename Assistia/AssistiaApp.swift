@@ -182,13 +182,15 @@ struct WeekView: View {
     @State private var editing: Int?
     @State private var choosingDate = false
     @State private var swapping = false
+    @State private var selected: [SwapPick: Shift] = [:]
+    @State private var reviewing = false
     @State private var selectedDate = Date.now
     @AppStorage("compactWeek") private var compact = true
     @Environment(\.dynamicTypeSize) private var typeSize
 
     private func visibleShifts(_ day: Int) -> [Shift] {
         let shifts = store.official ? store.plan.shifts(day) : store.plan.working(day)
-        return shifts.filter { !mine || $0.person == store.person }
+        return shifts.filter { swapping || !mine || $0.person == store.person }
     }
 
     var body: some View {
@@ -212,21 +214,25 @@ struct WeekView: View {
                     Text("Synkronisering satt på pause. Sjekk nettverk eller innlogging i Innstillinger.")
                         .font(.subheadline).foregroundStyle(.orange)
                 }
-                if mine {
+                if mine && !swapping {
                     Picker("Vis vakter for", selection: $store.person) {
                         Text("Velg medarbeider").tag("")
                         ForEach(store.plan.people, id: \.self) { Text($0).tag($0) }
                     }
                     .pickerStyle(.menu)
                     .padding(.bottom, 6)
+                }
+                if swapping {
+                    swapBar
+                } else {
                     HStack {
-                        if store.admin || !store.official {
-                            Button("Bytt vakter") { swapping = true }
+                        if store.admin || !store.official { Button("Bytt vakter") { swapping = true } }
+                        if mine {
+                            let count = store.plan.requests.filter {
+                                $0.status == .pending && (store.admin || $0.recipient == store.shared?.employee)
+                            }.count
+                            NavigationLink("Forespørsler (\(count))") { RequestList() }
                         }
-                        let count = store.plan.requests.filter {
-                            $0.status == .pending && (store.admin || $0.recipient == store.shared?.employee)
-                        }.count
-                        NavigationLink("Forespørsler (\(count))") { RequestList() }
                     }
                     .buttonStyle(.bordered)
                 }
@@ -242,10 +248,19 @@ struct WeekView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { weekToolbar }
             .sheet(isPresented: $choosingDate) { datePicker }
-            .sheet(isPresented: $swapping) {
-                SwapView(week: store.week, first: store.admin ? store.person : store.shared?.employee ?? "")
+            .sheet(isPresented: $reviewing) {
+                SwapReview(first: parties.first ?? "", partner: parties.last ?? "", selected: selected) {
+                    swapping = false
+                }
             }
-            .onChange(of: swapping) { _, value in store.editingSchedule = value }
+            .onChange(of: swapping) { _, value in if !value { selected.removeAll() } }
+            .onChange(of: store.official) { swapping = false }
+            .onChange(of: store.shared?.revision) {
+                if swapping && !store.saving {
+                    reviewing = false
+                    swapping = false
+                }
+            }
             .onChange(of: editing) { _, value in store.editingSchedule = value != nil }
             .sheet(isPresented: Binding(get: { editing != nil }, set: { if !$0 { editing = nil } })) {
                 if let editing {
@@ -256,6 +271,48 @@ struct WeekView: View {
         }
     }
 
+    private var parties: [String] {
+        var names = Set(selected.values.compactMap(\.person))
+        if !store.admin, let me = store.shared?.employee {
+            names.remove(me)
+            return [me] + names.sorted()
+        }
+        return names.sorted()
+    }
+
+    private var swapBar: some View {
+        VStack {
+            Text(selected.isEmpty ? (store.admin ? "Trykk på vakter for to assistenter" : "Trykk på egne vakter og en kollegas vakter") :
+                    parties.map { name in "\(name): \(selected.values.filter { $0.person == name }.count)" }.joined(separator: " ↔ "))
+            HStack {
+                Button("Avbryt") { swapping = false }
+                Button("Se bytte (\(selected.count))") { reviewing = true }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(parties.count != 2 || !parties.allSatisfy { name in selected.values.contains { $0.person == name } })
+            }
+        }
+    }
+
+    private func swapRow(_ day: Int, _ shift: Shift) -> some View {
+        let pick = SwapPick(day: day, id: shift.id)
+        let owner = shift.person ?? ""
+        let available = store.admin || owner == store.shared?.employee || store.plan.swapPartners?.contains(owner) == true
+        let enabled = !owner.isEmpty && available && (parties.count < 2 || parties.contains(owner))
+        let chosen = selected[pick] != nil
+        return Button {
+            selected[pick] = chosen ? nil : shift
+        } label: {
+            HStack {
+                Image(systemName: chosen ? "checkmark.circle.fill" : "circle").foregroundStyle(.teal)
+                ShiftRow(shift: shift)
+            }.contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(!enabled)
+        .opacity(enabled ? 1 : 0.45)
+        .listRowBackground(chosen ? Color.teal.opacity(0.15) : Color(uiColor: .secondarySystemGroupedBackground))
+    }
+
     @ViewBuilder
     private func weekPage(_ monday: Int) -> some View {
         let days = (monday..<(monday + 7)).filter { !mine || !visibleShifts($0).isEmpty }
@@ -264,7 +321,7 @@ struct WeekView: View {
                 store.person.isEmpty ? "Velg medarbeider" : "Ingen vakter denne uken",
                 systemImage: "calendar.badge.checkmark"
             )
-        } else if compact && !mine && !typeSize.isAccessibilitySize {
+        } else if compact && !mine && !swapping && !typeSize.isAccessibilitySize {
             List(days, id: \.self) { day in
                 if store.admin || !store.official {
                     Button { editing = day } label: {
@@ -283,7 +340,10 @@ struct WeekView: View {
                         if shifts.isEmpty {
                             Text("Ingen vakter").foregroundStyle(.secondary)
                         }
-                        ForEach(shifts) { ShiftRow(shift: $0) }
+                        ForEach(shifts) { shift in
+                            if swapping { swapRow(day, shift) }
+                            else { ShiftRow(shift: shift) }
+                        }
                     } header: {
                         HStack {
                             Text(Days.label(day, "EEEE d. MMM").capitalized)
@@ -300,7 +360,7 @@ struct WeekView: View {
                             if !store.official && store.plan.internalDays[day] != nil {
                                 Text("Internt").foregroundStyle(.orange)
                             }
-                            if !store.official || (store.admin && !mine) {
+                            if !swapping && (!store.official || (store.admin && !mine)) {
                                 Button(store.admin ? "Rediger" : "Foreslå") { editing = day }
                                     .font(.subheadline.weight(.medium))
                             }

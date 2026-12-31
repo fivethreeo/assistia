@@ -210,6 +210,11 @@ private fun Week(store: Store, mine: Boolean, weeks: PagerState, official: Boole
         }
     }
     var editing by remember { mutableStateOf<Int?>(null) }
+    var swapping by remember(plan, official) { mutableStateOf(false) }
+    var reviewing by remember(plan, official) { mutableStateOf(false) }
+    val selected = remember(plan, official) { mutableStateMapOf<SwapPick, Shift>() }
+    val parties = (listOfNotNull(store.employee.takeUnless { store.admin }) +
+        selected.values.mapNotNull { it.person }).distinct()
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
         FilterChip(selected = !official, onClick = { mode(false) }, label = { Text("Arbeidsplan") })
         FilterChip(selected = official, onClick = { mode(true) }, label = { Text("Offisiell") })
@@ -240,29 +245,50 @@ private fun Week(store: Store, mine: Boolean, weeks: PagerState, official: Boole
             }) { Text("PDF · 6 uker") }
         }
     }
-    if (mine) Choice(store.person ?: "Velg medarbeider", plan.people) { store.person = plan.people[it] }
-    if (mine && (store.admin || store.employee != null)) {
-        var swapping by remember { mutableStateOf(false) }
+    if (mine && !swapping) Choice(store.person ?: "Velg medarbeider", plan.people) { store.person = plan.people[it] }
+    if (swapping) {
+        Text(if (selected.isEmpty()) {
+            if (store.admin) "Trykk på vakter for to assistenter" else "Trykk på egne vakter og en kollegas vakter"
+        } else parties.joinToString(" ↔ ") { name -> "$name: ${selected.values.count { it.person == name }}" })
+        Row {
+            TextButton(onClick = { selected.clear(); swapping = false }) { Text("Avbryt") }
+            Button(enabled = parties.size == 2 && parties.all { name -> selected.values.any { it.person == name } },
+                onClick = { reviewing = true }) { Text("Se bytte (${selected.size})") }
+        }
+        if (reviewing) Panel("Bytt vakter", { reviewing = false }) {
+            selected.entries.sortedBy { it.key.day }.forEach { (pick, shift) ->
+                Text("${shift.person} → ${parties.first { it != shift.person }}", fontWeight = FontWeight.Bold)
+                Text("${label(pick.day)} · ${shift.code} ${shift.hours()}")
+            }
+            Button(enabled = !store.busy, onClick = {
+                store.save(Edit("swap", id = uid(), original = parties.first(), official = official,
+                    recipient = parties.last(), picks = selected.keys.toList())) {
+                    reviewing = false
+                    swapping = false
+                    selected.clear()
+                }
+            }) { Text(if (!store.admin) "Send forespørsel" else if (official) "Bytt offisielt" else "Bytt internt") }
+        }
+    } else if (store.admin || store.employee != null) {
         val count = plan.requests.count { it.status == PENDING && (store.admin || it.recipient == store.employee) }
         Row {
             if (!official || store.admin) Button(onClick = { swapping = true }) { Text("Bytt vakter") }
-            TextButton(onClick = requests) { Text("Forespørsler ($count)") }
+            if (mine) TextButton(onClick = requests) { Text("Forespørsler ($count)") }
         }
-        if (swapping) SwapPanel(store, week, official) { swapping = false }
     }
     HorizontalPager(state = weeks, modifier = Modifier.fillMaxSize(), pageSpacing = 16.dp,
         verticalAlignment = Alignment.Top) { page ->
         val start = (page - EPOCH_PAGE) * 7
         val days = (start..start + 6).associateWith { day ->
             (if (official) plan.official(day) else plan.working(day)).filter {
-                !mine || (store.person != null && it.person == store.person)
+                swapping || !mine || (store.person != null && it.person == store.person)
             }
         }.filterValues { !mine || it.isNotEmpty() }
         if (days.isEmpty()) Text("Ingen vakter å vise", Modifier.padding(20.dp))
         else LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(vertical = 8.dp)) {
             items(days.keys.toList()) { day ->
                 val internal = !official && plan.internalDays.containsKey(day)
-                Card(Modifier.fillMaxWidth().clickable(enabled = !official || store.admin) { editing = day },
+                Card(Modifier.fillMaxWidth().clickable(enabled = !swapping && (!official || store.admin)) { editing = day },
                     colors = CardDefaults.cardColors(containerColor = when {
                         internal -> Color(0xffffedce)
                         day == today() -> MaterialTheme.colorScheme.primaryContainer
@@ -274,6 +300,7 @@ private fun Week(store: Store, mine: Boolean, weeks: PagerState, official: Boole
                             Text(when {
                                 internal -> "Internt endret"
                                 day in plan.exceptions -> "Datoendring"
+                                swapping -> ""
                                 store.admin -> if (official) "Rediger offisielt" else "Rediger internt"
                                 !official -> "Foreslå"
                                 else -> ""
@@ -281,7 +308,21 @@ private fun Week(store: Store, mine: Boolean, weeks: PagerState, official: Boole
                         }
                         if (plan.active(day).id != plan.active(start).id) Text(plan.active(day).name)
                         if (days.getValue(day).isEmpty()) Text("Ingen vakter")
-                        days.getValue(day).forEach { ShiftLine(it, plan) }
+                        days.getValue(day).forEach { shift ->
+                            if (!swapping) ShiftLine(shift, plan)
+                            else {
+                                val pick = SwapPick(day, shift.id)
+                                val owner = shift.person
+                                val enabled = owner != null && (parties.size < 2 || owner in parties) &&
+                                    (store.admin || owner == store.employee || owner in plan.swapPartners.orEmpty())
+                                Row(Modifier.fillMaxWidth().clickable(enabled = enabled) {
+                                    if (selected.remove(pick) == null) selected[pick] = shift
+                                }.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    Checkbox(pick in selected, null, enabled = enabled)
+                                    ShiftLine(shift, plan)
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -423,69 +464,6 @@ private fun Proposal(store: Store, first: Int, request: Change? = null, close: (
                     }) { Text("Tilbakestill") }
                 }, dismissButton = { TextButton(onClick = { resetDay = null }) { Text("Avbryt") } })
         }
-    }
-}
-
-@Composable
-private fun SwapPanel(store: Store, week: Int, official: Boolean, close: () -> Unit) {
-    val people = store.plan.people
-    var me by remember { mutableStateOf(if (store.admin) store.person.orEmpty() else store.employee.orEmpty()) }
-    val partners = if (store.admin) people - me else store.plan.swapPartners.orEmpty()
-    var partner by remember { mutableStateOf("") }
-    var start by remember { mutableIntStateOf(week) }
-    val selected = remember { mutableStateMapOf<SwapPick, Shift>() }
-    Panel("Bytt vakter", close) {
-        if (partners.isEmpty()) {
-            Text("Ingen andre assistenter har konto ennå.")
-            return@Panel
-        }
-        if (store.admin) {
-            Text(if (official) "Direkte bytte · offisiell turnus" else "Direkte bytte · kun internt")
-            Choice(me.ifEmpty { "Velg assistent" }, people) {
-                me = people[it]
-                partner = ""
-                selected.clear()
-            }
-        } else Text("Bare arbeidsplanen endres når mottakeren godkjenner.")
-        Text("Velg minst én vakt hver. Du kan velge fra flere uker.")
-        Choice(partner.ifEmpty { "Bytt med" }, partners) {
-            partner = partners[it]
-            selected.keys.removeAll(selected.filterValues { s -> s.person != me && s.person != partner }.keys)
-        }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            TextButton(onClick = { start -= 7 }) { Text("‹ Uke") }
-            DateButton(start, label(start, "d. MMM yyyy")) { start = monday(it) }
-            TextButton(onClick = { start += 7 }) { Text("Uke ›") }
-        }
-        listOf(me, partner).filter { it.isNotEmpty() }.forEach { owner ->
-            Text(if (store.admin) owner else if (owner == me) "Du gir fra deg · $me" else "Du overtar fra $owner", fontWeight = FontWeight.Bold)
-            var found = false
-            for (day in start..start + 6) {
-                val shifts = if (official) store.plan.official(day) else store.plan.working(day)
-                shifts.filter { it.person == owner }.forEach { shift ->
-                    found = true
-                    val pick = SwapPick(day, shift.id)
-                    Row(Modifier.fillMaxWidth().clickable {
-                        if (selected.remove(pick) == null) selected[pick] = shift
-                    }.padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Checkbox(pick in selected, null)
-                        Text(" ${label(day, "EEE d. MMM")} · ${shift.code} ${shift.hours()}")
-                    }
-                }
-            }
-            if (!found) Text("Ingen vakter denne uken")
-        }
-        val give = selected.values.count { it.person == me }
-        Text("$me: $give · $partner: ${selected.size - give}", fontWeight = FontWeight.Bold)
-        selected.entries.sortedBy { it.key.day }.forEach { (pick, shift) ->
-            TextButton(onClick = { selected.remove(pick) }) {
-                Text("${shift.person} · ${label(pick.day)} · ${shift.code} ${shift.hours()} ×")
-            }
-        }
-        Button(enabled = !store.busy && give > 0 && give < selected.size, onClick = {
-            store.save(Edit("swap", id = uid(), original = me, official = official,
-                recipient = partner, picks = selected.keys.toList()), close)
-        }) { Text(if (!store.admin) "Send forespørsel" else if (official) "Bytt offisielt" else "Bytt internt") }
     }
 }
 

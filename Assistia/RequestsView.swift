@@ -122,98 +122,38 @@ private struct ShiftSummary: View {
     }
 }
 
-struct SwapView: View {
+struct SwapReview: View {
     @Environment(Store.self) private var store
     @Environment(\.dismiss) private var dismiss
-    @State private var week: Int
-    @State private var first: String
-    @State private var partner = ""
-    @State private var selected: [SwapPick: Shift] = [:]
-
-    init(week: Int, first: String) {
-        _week = State(initialValue: week)
-        _first = State(initialValue: first)
-    }
-
-    private var partners: [String] {
-        store.admin ? store.plan.people.filter { $0 != first } : store.plan.swapPartners ?? []
-    }
+    let first: String
+    let partner: String
+    let selected: [SwapPick: Shift]
+    let done: () -> Void
 
     var body: some View {
         NavigationStack {
-            Form {
-                Section {
-                    if store.admin {
-                        Text(store.official ? "Direkte bytte · offisiell turnus" : "Direkte bytte · kun internt")
-                        Picker("Assistent", selection: $first) {
-                            Text("Velg").tag("")
-                            ForEach(store.plan.people, id: \.self) { Text($0).tag($0) }
-                        }.onChange(of: first) { _, _ in partner = ""; selected.removeAll() }
-                    } else {
-                        Text("Bare arbeidsplanen endres når mottakeren godkjenner.")
-                    }
-                    if partners.isEmpty {
-                        Text("Ingen andre assistenter tilgjengelig.")
-                    } else {
-                        Picker("Bytt med", selection: $partner) {
-                            Text("Velg").tag("")
-                            ForEach(partners, id: \.self) { Text($0).tag($0) }
+            List {
+                ForEach(selected.keys.sorted { $0.day < $1.day }, id: \.self) { pick in
+                    if let shift = selected[pick] {
+                        VStack(alignment: .leading) {
+                            Text("\(shift.person ?? "") → \(shift.person == first ? partner : first)").bold()
+                            Text("\(Days.label(pick.day, "d. MMM yyyy")) · \(shift.code) \(shift.hours)")
                         }
-                        .onChange(of: partner) { _, _ in selected = selected.filter { $0.value.person == first } }
                     }
-                } footer: {
-                    Text("Velg minst én vakt hver. Du kan velge fra flere uker.")
                 }
-                HStack {
-                    Button("‹ Uke") { week -= 7 }
-                    DatePicker("Uke", selection: Binding(get: { Days.date(week) },
-                        set: { week = Days.monday(Days.number($0)) }), displayedComponents: .date).labelsHidden()
-                    Button("Uke ›") { week += 7 }
-                }.buttonStyle(.borderless)
-                if !first.isEmpty { choices(first) }
-                if !partner.isEmpty { choices(partner) }
-                if !selected.isEmpty {
-                    let give = selected.values.filter { $0.person == first }.count
-                    Section("\(first): \(give) · \(partner): \(selected.count - give)") {
-                        ForEach(selected.keys.sorted { $0.day < $1.day }, id: \.self) { pick in
-                            if let shift = selected[pick] {
-                                Button { selected[pick] = nil } label: {
-                                    Label("\(shift.person ?? "") · \(Days.label(pick.day, "d. MMM yyyy")) · \(shift.code) \(shift.hours)",
-                                          systemImage: "minus.circle")
-                                }
-                            }
-                        }
-                        Button(!store.admin ? "Send forespørsel" : store.official ? "Bytt offisielt" : "Bytt internt") {
-                            let edit = ScheduleEdit(kind: "swap", id: UUID(), official: store.official,
-                                                    original: first, recipient: partner, picks: Array(selected.keys))
-                            Task { if await store.save(edit) { dismiss() } }
-                        }.disabled(store.saving || give == 0 || give == selected.count)
-                    }
+                Button(!store.admin ? "Send forespørsel" : store.official ? "Bytt offisielt" : "Bytt internt") {
+                    let edit = ScheduleEdit(kind: "swap", id: UUID(), official: store.official,
+                                            original: first, recipient: partner, picks: Array(selected.keys))
+                    Task { if await store.save(edit) { dismiss(); done() } }
                 }
             }
             .navigationTitle("Bytt vakter")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { Button("Avbryt") { dismiss() } }
+            .toolbar { Button("Tilbake") { dismiss() } }
             .modifier(SaveError())
         }
     }
 
-    private func choices(_ owner: String) -> some View {
-        let days = week..<(week + 7)
-        let shifts = days.flatMap { day in
-            (store.official ? store.plan.shifts(day) : store.plan.working(day))
-                .filter { $0.person == owner }.map { (SwapPick(day: day, id: $0.id), $0) }
-        }
-        return Section(store.admin ? owner : owner == first ? "Du gir fra deg · \(owner)" : "Du overtar fra \(owner)") {
-            if shifts.isEmpty { Text("Ingen vakter denne uken") }
-            ForEach(shifts, id: \.0) { pick, shift in
-                Button { selected[pick] = selected[pick] == nil ? shift : nil } label: {
-                    Label("\(Days.label(pick.day, "EEE d. MMM")) · \(shift.code) \(shift.hours)",
-                          systemImage: selected[pick] == nil ? "circle" : "checkmark.circle.fill")
-                }
-            }
-        }
-    }
 }
 
 struct RequestsView: View {
