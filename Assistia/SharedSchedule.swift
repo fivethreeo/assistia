@@ -9,6 +9,7 @@ struct ScheduleEdit: Encodable {
     var all: Bool?
     var keep: Bool?
     var approve: Bool?
+    var official: Bool?
     var original: String?
     var name: String?
     var code: String?
@@ -69,8 +70,11 @@ struct SharedSchedule: Decodable {
         return try JSONDecoder().decode(Invitation.self, from: data).link
     }
 
-    func sync(change: ScheduleEdit? = nil, proposal: ChangeRequest? = nil) async throws -> Self {
-        let action = proposal != nil ? "propose" : (change == nil ? "load" : "change")
+    func sync(change: ScheduleEdit? = nil, proposal: ChangeRequest? = nil, revising: Bool = false) async throws -> Self {
+        let action: String
+        if revising { action = "revise" }
+        else if let proposal { action = proposal.direct == true ? "internal" : "propose" }
+        else { action = change == nil ? "load" : "change" }
         let data = try await Self.send(Input(action: action, token: token, revision: revision,
                                              change: change, request: proposal))
         var result = try JSONDecoder().decode(Self.self, from: data)

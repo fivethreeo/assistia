@@ -45,8 +45,16 @@ const val OUTDATED = "Utgått"
 
 data class Change(
     val id: String = uid(), val author: String, val note: String, val before: Map<Int, List<Shift>>,
-    val after: Map<Int, List<Shift>>, val status: String = PENDING
-)
+    val after: Map<Int, List<Shift>>, val status: String = PENDING,
+    val direct: Boolean = false, val official: Boolean = false, val revised: Boolean = false
+) {
+    fun summary() = when {
+        status != APPROVED -> status
+        official -> "Godkjent · offisiell turnus"
+        direct -> "Direkte endring · kun internt"
+        else -> "Godkjent · kun internt"
+    }
+}
 
 data class Plan(
     val base: Rotation, val scheduled: List<Rotation>, val drafts: List<Rotation>,

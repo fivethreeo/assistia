@@ -24,30 +24,74 @@ function working(object $plan, int $day): array {
     return $plan->internalDays->{$day} ?? official($plan, $day);
 }
 
-function matchesSchedule(object $plan, object $request): bool {
-    foreach ($request->before as $day => $shifts) {
-        if ($shifts != working($plan, (int)$day)) return false;
+// A proposal is a pair of day snapshots. Only changed shift IDs belong to it.
+function mergeShifts(array $current, array $before, array $after): ?array {
+    $old = array_column($before, null, 'id');
+    $new = array_column($after, null, 'id');
+    $result = array_column($current, null, 'id');
+    foreach ($old + $new as $id => $_) {
+        $from = $old[$id] ?? null;
+        $to = $new[$id] ?? null;
+        if ($from == $to) continue;
+        if (($result[$id] ?? null) != $from) return null;
+        if ($to === null) unset($result[$id]);
+        elseif ($from !== null) $result[$id] = $to;
     }
-    return true;
+    // Place new split segments after their predecessor, without resurrecting removed shifts.
+    $previous = null;
+    foreach ($after as $shift) {
+        if (!isset($old[$shift->id])) {
+            $position = $previous === null ? 0 : array_search($previous, array_keys($result), true) + 1;
+            $result = array_slice($result, 0, $position, true) + [$shift->id => $shift]
+                + array_slice($result, $position, null, true);
+        }
+        if (isset($result[$shift->id])) $previous = $shift->id;
+    }
+    return array_values($result);
+}
+
+function mergeRequest(object $plan, object $request, bool $official = false): ?array {
+    $merged = [];
+    foreach ($request->before as $day => $before) {
+        $current = $official ? official($plan, (int)$day) : working($plan, (int)$day);
+        $shifts = mergeShifts($current, $before, $request->after->{$day});
+        if ($shifts === null) {
+            if ($official) {
+                $date = (new DateTimeImmutable('2024-01-01'))->modify("$day days")->format('d.m.Y');
+                respond(409, ['error' => "Konflikt $date: Vakten er ulik i offisiell turnus og arbeidsplanen. Ingen datoer ble endret."]);
+            }
+            return null;
+        }
+        $merged[$day] = $shifts;
+    }
+    return $merged;
 }
 
 function reconcile(object $plan): void {
     // Replay approvals in order; never apply just one half of a multi-day swap.
     $plan->internalDays = new stdClass();
     foreach ($plan->requests as $request) {
-        if ($request->status !== 'Godkjent') continue;
-        if (!matchesSchedule($plan, $request)) {
+        if ($request->status !== 'Godkjent' || ($request->official ?? false)) continue;
+        $merged = mergeRequest($plan, $request);
+        if ($merged === null) {
             $request->status = 'Utgått';
             continue;
         }
-        foreach ($request->after as $day => $shifts) {
+        foreach ($merged as $day => $shifts) {
             if ($shifts == official($plan, (int)$day)) unset($plan->internalDays->{$day});
             else $plan->internalDays->{$day} = $shifts;
         }
     }
     foreach ($plan->requests as $request) {
-        if ($request->status === 'Venter på svar' && !matchesSchedule($plan, $request)) {
+        if ($request->status !== 'Venter på svar') continue;
+        $merged = mergeRequest($plan, $request);
+        if ($merged === null) {
             $request->status = 'Utgått';
+        } else {
+            foreach ($merged as $day => $shifts) {
+                $request->before->{$day} = working($plan, $day);
+                $request->after->{$day} = $shifts;
+            }
         }
     }
 }
@@ -168,6 +212,16 @@ function applyChange(object $plan, object $change): void {
         $index = byId($plan->requests, $id);
         $request = $plan->requests[$index];
         check(is_bool($change->approve ?? null) && $request->status === 'Venter på svar');
+        check(is_bool($change->official ?? false));
+        $request->official = $change->approve && ($change->official ?? false);
+        if ($change->approve && mergeRequest($plan, $request) === null) {
+            respond(409, ['error' => 'Vakten er endret i arbeidsplanen. Ingen datoer ble endret.']);
+        }
+        if ($request->official) {
+            foreach (mergeRequest($plan, $request, true) as $date => $shifts) {
+                $plan->exceptions->{$date} = $shifts;
+            }
+        }
         array_splice($plan->requests, $index, 1);
         $request->status = $change->approve ? 'Godkjent' : 'Avslått';
         $plan->requests[] = $request;
@@ -178,4 +232,5 @@ function applyChange(object $plan, object $change): void {
     $plan->internalDays = new stdClass();
     validatePlan($plan);
     reconcile($plan);
+    validatePlan($plan);
 }

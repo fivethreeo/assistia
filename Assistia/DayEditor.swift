@@ -7,14 +7,16 @@ struct DayEditor: View {
     private let draftID: UUID?
     private let initial: [Shift]
     private let applyProposal: (([Shift]) -> Void)?
+    private let direct: Bool
     @State private var repeating = false
     @State private var shifts: [Shift]
     @State private var draft: Shift?
     @State private var reset = false
 
     init(day: Int, plan: Schedule, rotation: Rotation? = nil,
-         proposed: [Shift]? = nil, applyProposal: (([Shift]) -> Void)? = nil) {
+         proposed: [Shift]? = nil, direct: Bool = false, applyProposal: (([Shift]) -> Void)? = nil) {
         self.day = day
+        self.direct = direct
         draftID = rotation?.id
         self.applyProposal = applyProposal
         initial = proposed ?? rotation?.days[day] ?? plan.shifts(day)
@@ -24,10 +26,21 @@ struct DayEditor: View {
     private var hasException: Bool { applyProposal == nil && draftID == nil && store.plan.exceptions[day] != nil }
     private var template: [Shift] { store.plan.template(day) }
     private var changed: Bool { shifts != (repeating ? template : initial) }
+    private var scope: String {
+        if draftID != nil { return "Utkast · ikke publisert" }
+        if applyProposal != nil { return direct ? "Kun intern arbeidsplan" : "Forslag · ikke godkjent" }
+        return repeating ? "Offisiell · fast turnus" : "Offisiell · kun denne datoen"
+    }
+    private var saveTitle: String {
+        if applyProposal != nil { return "Ferdig" }
+        if draftID != nil { return "Lagre utkast" }
+        return repeating ? "Lagre fast turnus" : "Lagre offisielt"
+    }
 
     var body: some View {
         NavigationStack {
             List {
+                Text(scope).font(.headline).foregroundStyle(direct ? Color.orange : .indigo)
                 if draftID == nil && applyProposal == nil {
                     Section {
                         Picker("Endre", selection: $repeating) {
@@ -79,7 +92,7 @@ struct DayEditor: View {
                     Button("Avbryt") { dismiss() }
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button(applyProposal == nil ? "Lagre" : "Ferdig") {
+                    Button(saveTitle) {
                         if let applyProposal {
                             applyProposal(shifts)
                             dismiss()
@@ -96,7 +109,7 @@ struct DayEditor: View {
                 }
             }
             .sheet(item: $draft) { shift in
-                ShiftEditor(shift: shift, existing: shifts.contains { $0.id == shift.id }) { replacement in
+                ShiftEditor(shift: shift, existing: shifts.contains { $0.id == shift.id }, scope: scope) { replacement in
                     if let i = shifts.firstIndex(where: { $0.id == shift.id }) {
                         shifts.replaceSubrange(i...i, with: replacement)
                     } else {
@@ -119,6 +132,7 @@ struct ShiftEditor: View {
     @Environment(\.dismiss) private var dismiss
     @State var shift: Shift
     let existing: Bool
+    let scope: String
     let apply: ([Shift]) -> Void
     @State private var splitting = false
     @State private var cut = 720
@@ -134,6 +148,7 @@ struct ShiftEditor: View {
     var body: some View {
         NavigationStack {
             Form {
+                Text(scope).font(.headline)
                 Section {
                     Picker("Vakttype", selection: Binding(
                         get: { shift.code },

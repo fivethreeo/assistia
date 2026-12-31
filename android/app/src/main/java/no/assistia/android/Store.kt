@@ -19,7 +19,7 @@ data class Edit(
     val kind: String, val id: String? = null, val day: Int? = null, val shifts: List<Shift>? = null,
     val draft: Rotation? = null, val all: Boolean? = null, val keep: Boolean? = null, val approve: Boolean? = null,
     val original: String? = null, val name: String? = null, val code: String? = null,
-    val night: Boolean? = null, val delete: Boolean? = null
+    val night: Boolean? = null, val delete: Boolean? = null, val official: Boolean? = null
 )
 
 private data class Reply(val plan: Plan, val revision: Long, val admin: Boolean, val employee: String?, val token: String?)
@@ -139,9 +139,14 @@ class Store(app: Application) : AndroidViewModel(app) {
         done()
     }
 
-    fun propose(request: Change, done: () -> Unit) = perform {
+    fun propose(request: Change, revising: Boolean, done: () -> Unit) = perform {
         check(online)
-        apply(post("propose", "request" to request))
+        val action = when {
+            revising -> "revise"
+            admin -> "internal"
+            else -> "propose"
+        }
+        apply(post(action, "request" to request))
         done()
     }
 }

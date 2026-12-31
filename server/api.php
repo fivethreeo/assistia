@@ -66,18 +66,37 @@ function proposal(object $input, object $plan, object $account): void {
     check(is_object($request) && is_object($request->after ?? null) && count((array)$request->after) > 0
         && count((array)$request->after) <= 42 && is_string($request->note ?? null)
         && strlen($request->note) <= 2000 && is_string($request->id ?? null)
-        && preg_match('/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/iD', $request->id)
-        && !in_array($request->id, array_column($plan->requests, 'id'), true));
-    $author = $account->is_admin ? ($request->author ?? null) : $account->employee;
-    check(in_array($author, $plan->people, true));
+        && preg_match('/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/iD', $request->id));
+    $revision = ($input->action ?? '') === 'revise';
+    $direct = ($input->action ?? '') === 'internal';
+    if (($direct || $revision) && !$account->is_admin) respond(403, ['error' => 'Kun administrator.']);
+    $author = $direct ? $account->login : ($account->is_admin ? ($request->author ?? null) : $account->employee);
+    if ($revision) {
+        $index = byId($plan->requests, $request->id);
+        $previous = $plan->requests[$index];
+        if ($previous->status !== 'Venter på svar') respond(409, ['error' => 'Forslaget er allerede behandlet.']);
+        $author = $previous->author;
+    } else {
+        check(!in_array($request->id, array_column($plan->requests, 'id'), true));
+    }
+    check($direct || in_array($author, $plan->people, true));
     $before = new stdClass();
     foreach ($request->after as $day => $shifts) {
         check((string)(int)$day === (string)$day && validDay((int)$day));
         validateShifts($shifts, $plan);
         $before->{$day} = working($plan, (int)$day);
     }
-    $plan->requests[] = (object)['id' => $request->id, 'author' => $author, 'note' => $request->note,
-        'before' => $before, 'after' => $request->after, 'status' => 'Venter på svar'];
+    $record = (object)['id' => $request->id, 'author' => $author, 'note' => $request->note,
+        'before' => $before, 'after' => $request->after, 'direct' => $direct,
+        'status' => $direct ? 'Godkjent' : 'Venter på svar'];
+    if ($revision) {
+        $record->revised = true;
+        $record->history = $previous->history ?? [];
+        $record->history[] = (object)['editedBy' => $account->login, 'editedAt' => gmdate('c'),
+            'note' => $previous->note, 'before' => $previous->before, 'after' => $previous->after];
+        $plan->requests[$index] = $record;
+    } else $plan->requests[] = $record;
+    if ($direct) reconcile($plan);
 }
 
 if (PHP_SAPI === 'cli') return;
@@ -130,7 +149,7 @@ try {
     $plan = json_decode($row->plan, false, 64, JSON_THROW_ON_ERROR);
     $revision = (int)$row->revision;
     if ($action === 'save') respond(426, ['error' => 'Oppdater Assistia for å lagre endringer.']);
-    if ($action === 'change' || $action === 'propose') {
+    if (in_array($action, ['change', 'propose', 'internal', 'revise'], true)) {
         if ($action === 'change' && !$account->is_admin) respond(403, ['error' => 'Kun administrator.']);
         if (($input->revision ?? null) !== $revision) respond(409, ['error' => 'Turnusen er endret. Oppdater før du prøver igjen.']);
         if ($action === 'change') {
@@ -162,8 +181,10 @@ try {
     }
     if (!$account->is_admin) {
         $plan->drafts = [];
-        $plan->requests = array_values(array_filter($plan->requests, fn($r) => $r->author === $account->employee));
+        $plan->requests = array_values(array_filter($plan->requests,
+            fn($r) => !($r->direct ?? false) && $r->author === $account->employee));
     }
+    foreach ($plan->requests as $request) unset($request->history);
     respond(200, $response + ['plan' => $plan, 'revision' => $revision,
         'admin' => (bool)$account->is_admin, 'employee' => $account->employee]);
 } catch (Throwable $e) {

@@ -69,17 +69,19 @@ final class Store {
         return await persist(change: change)
     }
 
-    func submit(author: String, note: String, changes: [Int: [Shift]]) async -> Bool {
-        guard plan.people.contains(author), !changes.isEmpty else { return false }
-        return await persist(proposal: ChangeRequest(author: author, note: note, before: [:], after: changes))
+    func submit(author: String, note: String, changes: [Int: [Shift]], revising id: UUID?) async -> Bool {
+        guard !changes.isEmpty else { return false }
+        let request = ChangeRequest(id: id ?? UUID(), author: author, note: note, before: [:],
+                                    after: changes, direct: admin && id == nil)
+        return await persist(proposal: request, revising: id != nil)
     }
 
-    private func persist(change: ScheduleEdit? = nil, proposal: ChangeRequest? = nil) async -> Bool {
+    private func persist(change: ScheduleEdit? = nil, proposal: ChangeRequest? = nil, revising: Bool = false) async -> Bool {
         guard !saving, let shared else { return false }
         saving = true
         defer { saving = false }
         do {
-            let session = try await shared.sync(change: change, proposal: proposal)
+            let session = try await shared.sync(change: change, proposal: proposal, revising: revising)
             apply(session)
             return true
         } catch {
@@ -179,6 +181,13 @@ struct WeekView: View {
                     Text("Offisiell").tag(true)
                 }
                 .pickerStyle(.segmented).padding(.horizontal)
+                if store.admin {
+                    Label(store.official ? "Redigerer offisiell turnus" : "Redigerer kun intern arbeidsplan",
+                          systemImage: store.official ? "doc.badge.checkmark" : "arrow.left.arrow.right")
+                        .font(.subheadline.bold())
+                        .foregroundStyle(store.official ? Color.indigo : .orange)
+                        .padding(.top, 6)
+                }
                 weekHeader
                 if store.syncPaused {
                     Text("Synkronisering satt på pause. Sjekk nettverk eller innlogging i Innstillinger.")
@@ -235,7 +244,7 @@ struct WeekView: View {
                                         Text("Internt").foregroundStyle(.orange)
                                     }
                                     if !store.official || (store.admin && !mine) {
-                                        Button(store.official ? "Rediger" : "Foreslå") { editing = day }
+                                        Button(store.admin ? "Rediger" : "Foreslå") { editing = day }
                                             .font(.subheadline.weight(.medium))
                                     }
                                 }
@@ -370,7 +379,8 @@ struct CompactDay: View {
                     .accessibilityLabel("Datoendring")
             }
             if !store.official {
-                Image(systemName: "arrow.left.arrow.right").foregroundStyle(.secondary).accessibilityLabel("Foreslå endring")
+                Image(systemName: "arrow.left.arrow.right").foregroundStyle(.secondary)
+                    .accessibilityLabel(store.admin ? "Rediger internt" : "Foreslå endring")
             } else if store.admin {
                 Image(systemName: "pencil").foregroundStyle(.secondary).accessibilityLabel("Rediger")
             }

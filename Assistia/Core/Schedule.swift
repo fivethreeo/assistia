@@ -139,6 +139,17 @@ struct ChangeRequest: Identifiable, Codable, Equatable {
     var before: [Int: [Shift]]
     var after: [Int: [Shift]]
     var status: Status = .pending
+    var direct: Bool?
+    var official: Bool?
+    var revised: Bool?
+
+    var summary: String {
+        if status == .approved {
+            if official == true { return "Godkjent · offisiell turnus" }
+            return direct == true ? "Direkte endring · kun internt" : "Godkjent · kun internt"
+        }
+        return status.rawValue
+    }
 }
 
 struct Schedule: Codable, Equatable {

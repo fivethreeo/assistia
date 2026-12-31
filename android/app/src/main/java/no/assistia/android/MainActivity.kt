@@ -197,6 +197,8 @@ private fun Week(store: Store, mine: Boolean, week: Int, navigate: (Int) -> Unit
         FilterChip(selected = official, onClick = { mode(true) }, label = { Text("Offisiell") })
         TextButton(onClick = { navigate(monday(today())) }) { Text("I dag") }
     }
+    if (store.admin) Text(if (official) "Redigerer offisiell turnus" else "Redigerer kun intern arbeidsplan",
+        fontWeight = FontWeight.Bold, color = if (official) Color(0xff424792) else Color(0xff8b5500))
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
         TextButton(onClick = { navigate(week - 7) }) { Text("‹ Uke") }
         DateButton(week, label(week, "d. MMM") + " – " + label(week + 6, "d. MMM yyyy")) { navigate(monday(it)) }
@@ -228,7 +230,7 @@ private fun Week(store: Store, mine: Boolean, week: Int, navigate: (Int) -> Unit
                             Text(when {
                                 internal -> "Internt endret"
                                 day in plan.exceptions -> "Datoendring"
-                                official && store.admin -> "Rediger"
+                                store.admin -> if (official) "Rediger offisielt" else "Rediger internt"
                                 !official -> "Foreslå"
                                 else -> ""
                             }, color = MaterialTheme.colorScheme.primary)
@@ -254,6 +256,8 @@ private fun OfficialEditor(store: Store, day: Int, close: () -> Unit) {
     var shifts by remember { mutableStateOf(plan.official(day)) }
     val original = if (repeating) plan.template(day) else plan.official(day)
     Panel(label(day), close) {
+        val scope = if (repeating) "Offisiell · fast turnus" else "Offisiell · kun denne datoen"
+        Text(scope, fontWeight = FontWeight.Bold, color = Color(0xff424792))
         Row(verticalAlignment = Alignment.CenterVertically) {
             Switch(checked = repeating, enabled = shifts == original, onCheckedChange = {
                 repeating = it
@@ -261,10 +265,10 @@ private fun OfficialEditor(store: Store, day: Int, close: () -> Unit) {
             })
             Text(if (repeating) " Fast turnus · ${plan.active(day).name}" else " Kun denne datoen")
         }
-        ShiftList(plan, shifts) { shifts = it }
+        ShiftList(plan, shifts, scope) { shifts = it }
         Button(enabled = shifts != original && !store.busy, onClick = {
             store.save(Edit(if (repeating) "template" else "date", day = day, shifts = shifts), close)
-        }) { Text("Lagre") }
+        }) { Text(if (repeating) "Lagre fast turnus" else "Lagre offisielt") }
         if (!repeating && day in plan.exceptions) {
             TextButton(onClick = { store.save(Edit("reset", day = day), close) }) {
                 Text("Gjenopprett fast turnus")
@@ -274,7 +278,7 @@ private fun OfficialEditor(store: Store, day: Int, close: () -> Unit) {
 }
 
 @Composable
-fun ShiftList(plan: Plan, shifts: List<Shift>, update: (List<Shift>) -> Unit) {
+fun ShiftList(plan: Plan, shifts: List<Shift>, scope: String = "Utkast · ikke publisert", update: (List<Shift>) -> Unit) {
     var editing by remember { mutableStateOf<Shift?>(null) }
     shifts.forEach { shift ->
         Card(Modifier.clickable { editing = shift }) {
@@ -284,7 +288,7 @@ fun ShiftList(plan: Plan, shifts: List<Shift>, update: (List<Shift>) -> Unit) {
     OutlinedButton(onClick = { editing = plan.types.first().shift() }) { Text("+ Legg til vakt") }
     editing?.let { shift ->
         val existing = shift in shifts
-        ShiftEditor(plan, shift, existing, { editing = null }) { parts ->
+        ShiftEditor(plan, shift, existing, scope, { editing = null }) { parts ->
             update(if (existing) shifts.flatMap { if (it.id == shift.id) parts else listOf(it) } else shifts + parts)
             editing = null
         }
@@ -300,7 +304,7 @@ private fun TimeButton(title: String, time: Int, select: (Int) -> Unit) {
 }
 
 @Composable
-private fun ShiftEditor(plan: Plan, initial: Shift, existing: Boolean, close: () -> Unit, apply: (List<Shift>) -> Unit) {
+private fun ShiftEditor(plan: Plan, initial: Shift, existing: Boolean, scope: String, close: () -> Unit, apply: (List<Shift>) -> Unit) {
     var shift by remember { mutableStateOf(initial) }
     var split by remember { mutableStateOf(false) }
     var cut by remember(shift.start, shift.end) { mutableIntStateOf((shift.start + shift.duration() / 2) % 1440) }
@@ -308,6 +312,7 @@ private fun ShiftEditor(plan: Plan, initial: Shift, existing: Boolean, close: ()
     var second by remember { mutableStateOf<String?>(null) }
     val parts = if (split) shift.split(cut, first, second) else listOf(shift)
     Panel("Vakt", close) {
+        Text(scope, fontWeight = FontWeight.Bold)
         Choice(shift.code, plan.types.map { "${it.code} · ${it.name}" }) { i ->
             val defaults = plan.types.first { it.code == shift.code }.shift()
             val type = plan.types[i]
@@ -341,47 +346,78 @@ private fun ShiftEditor(plan: Plan, initial: Shift, existing: Boolean, close: ()
 }
 
 @Composable
-private fun Proposal(store: Store, first: Int, close: () -> Unit) {
+private fun Proposal(store: Store, first: Int, request: Change? = null, close: () -> Unit) {
     val plan = store.plan
-    var author by remember { mutableStateOf(store.employee ?: store.person) }
-    var note by remember { mutableStateOf("") }
-    var changes by remember { mutableStateOf(mapOf(first to plan.working(first))) }
-    Panel("Internt forslag", close) {
-        if (store.employee == null) Choice(author ?: "Foreslått av", plan.people) { author = plan.people[it] }
+    val direct = store.admin && request == null
+    val author = request?.author ?: store.employee.orEmpty()
+    var note by remember { mutableStateOf(request?.note.orEmpty()) }
+    var changes by remember { mutableStateOf(request?.after ?: mapOf(first to plan.working(first))) }
+    val scope = if (direct) "Kun intern arbeidsplan" else "Forslag · ikke godkjent"
+    Panel(if (request != null) "Rediger forslag" else scope, close) {
+        Text(if (direct) "Lagres direkte i arbeidsplanen og historikken. Offisiell turnus endres ikke."
+            else "Foreslått av $author. Ingen vakter endres før godkjenning.", fontWeight = FontWeight.Bold)
         OutlinedTextField(note, { note = it }, label = { Text("Kommentar") })
         changes.toSortedMap().forEach { (day, shifts) ->
             key(day) {
                 Text(label(day), fontWeight = FontWeight.Bold)
-                ShiftList(plan, shifts) { changes = changes + (day to it) }
+                ShiftList(plan, shifts, scope) { changes = changes + (day to it) }
+                if (shifts != plan.working(day)) {
+                    TextButton(onClick = { changes = changes + (day to plan.working(day)) }) { Text("Angre denne dagen") }
+                }
             }
         }
         DateButton(first + 1, "+ Legg til dato") { if (it !in changes) changes = changes + (it to plan.working(it)) }
         val after = changes.filter { (day, shifts) -> shifts != plan.working(day) }
-        Button(enabled = author in plan.people && after.isNotEmpty() && !store.busy, onClick = {
-            store.propose(Change(author = author!!, note = note, before = after.keys.associateWith(plan::working), after = after), close)
-        }) { Text("Send til godkjenning") }
+        Button(enabled = after.isNotEmpty() && !store.busy, onClick = {
+            store.propose(Change(id = request?.id ?: uid(), author = author, note = note,
+                before = emptyMap(), after = after), request != null, close)
+        }) { Text(if (direct) "Lagre internt" else if (request != null) "Lagre forslag" else "Send til godkjenning") }
     }
 }
 
 @Composable
 private fun Requests(store: Store) {
     val plan = store.plan
-    if (plan.requests.isEmpty()) Text("Trykk på en dag i Arbeidsplan for å foreslå et bytte.")
+    var editing by remember { mutableStateOf<Change?>(null) }
+    var confirming by remember { mutableStateOf<Change?>(null) }
+    editing?.let { request ->
+        Proposal(store, request.after.keys.min(), request) { editing = null }
+    }
+    confirming?.let { request ->
+        AlertDialog(onDismissRequest = { confirming = null }, title = { Text("Endre offisiell turnus?") },
+            text = { Text("Kun foreslåtte vakter på " + request.after.keys.sorted().joinToString { label(it) } +
+                ". Fast turnus endres ikke.") },
+            confirmButton = {
+                Button(onClick = {
+                    confirming = null
+                    if (request == store.plan.requests.firstOrNull { it.id == request.id }) {
+                        store.save(Edit("decision", id = request.id, approve = true, official = true))
+                    } else store.message = "Forslaget er endret. Les det på nytt."
+                }) { Text("Bekreft offisiell endring") }
+            }, dismissButton = { TextButton(onClick = { confirming = null }) { Text("Avbryt") } })
+    }
+    if (plan.requests.isEmpty()) Text(if (store.admin) "Velg en dag i Arbeidsplan for å gjøre en intern endring."
+        else "Velg en dag i Arbeidsplan for å foreslå et bytte.")
     LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         items(plan.requests.reversed().sortedBy { it.status != PENDING }, key = { it.id }) { r ->
             Card {
                 Column(Modifier.fillMaxWidth().padding(12.dp)) {
-                    Text("${r.author} · ${r.status}", fontWeight = FontWeight.Bold)
+                    Text("${r.author} · ${r.summary()}", fontWeight = FontWeight.Bold)
+                    if (r.revised) Text("Forslaget er redigert.")
                     if (r.note.isNotBlank()) Text(r.note)
                     r.after.toSortedMap().forEach { (day, shifts) ->
                         Text(label(day) + " · Før")
                         r.before[day]?.forEach { ShiftLine(it, plan) }
-                        Text("Forslag", color = MaterialTheme.colorScheme.primary)
+                        Text(if (r.status == APPROVED) "Etter" else "Forslag", color = MaterialTheme.colorScheme.primary)
                         if (shifts.isEmpty()) Text("Ingen vakter")
                         shifts.forEach { ShiftLine(it, plan) }
                     }
-                    if (store.admin && r.status == PENDING) Row {
-                        Button(onClick = { store.save(Edit("decision", id = r.id, approve = true)) }) { Text("Godkjenn") }
+                    if (store.admin && r.status == PENDING) {
+                        TextButton(onClick = { editing = r }) { Text("Rediger forslag") }
+                        Button(onClick = { store.save(Edit("decision", id = r.id, approve = true, official = false)) }) {
+                            Text("Godkjenn kun internt")
+                        }
+                        OutlinedButton(onClick = { confirming = r }) { Text("Godkjenn som offisiell") }
                         TextButton(onClick = { store.save(Edit("decision", id = r.id, approve = false)) }) { Text("Avslå") }
                     }
                 }

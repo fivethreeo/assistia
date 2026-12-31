@@ -10,12 +10,17 @@ struct ProposalView: View {
     @State private var date: Date
     @State private var editing: SelectedDay?
     @State private var discard = false
+    private let revisionID: UUID?
+    private var direct: Bool { store.admin && revisionID == nil }
 
     private struct SelectedDay: Identifiable { let id: Int }
 
-    init(day: Int, person: String) {
-        _days = State(initialValue: [day])
-        _author = State(initialValue: person)
+    init(day: Int, person: String, request: ChangeRequest? = nil) {
+        revisionID = request?.id
+        _days = State(initialValue: request?.after.keys.sorted() ?? [day])
+        _author = State(initialValue: request?.author ?? person)
+        _changes = State(initialValue: request?.after ?? [:])
+        _note = State(initialValue: request?.note ?? "")
         _date = State(initialValue: Days.date(day + 1))
     }
 
@@ -23,14 +28,16 @@ struct ProposalView: View {
         NavigationStack {
             List {
                 Section {
-                    Picker("Foreslått av", selection: $author) {
-                        Text("Velg medarbeider").tag("")
-                        ForEach(store.plan.people, id: \.self) { Text($0).tag($0) }
+                    if direct {
+                        Label("Kun intern arbeidsplan", systemImage: "arrow.left.arrow.right")
+                            .font(.headline).foregroundStyle(.orange)
+                    } else {
+                        LabeledContent("Foreslått av", value: author)
                     }
-                    .disabled(store.shared?.employee != nil)
                     TextField("Kommentar (valgfritt)", text: $note, axis: .vertical)
                 } footer: {
-                    Text("Trykk på en dag for å endre vaktene. Alle datoer godkjennes samlet. Offisiell turnus endres ikke.")
+                    Text(direct ? "Lagres med én gang i arbeidsplanen og historikken. Offisiell turnus endres ikke." :
+                            "Forslaget endrer ingen vakter før en administrator godkjenner det.")
                 }
                 ForEach(days, id: \.self) { day in
                     Section {
@@ -57,7 +64,7 @@ struct ProposalView: View {
                     }.disabled(days.contains(Days.number(date)))
                 }
             }
-            .navigationTitle("Internt forslag")
+            .navigationTitle(direct ? "Intern endring" : (revisionID == nil ? "Nytt forslag" : "Rediger forslag"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -66,23 +73,22 @@ struct ProposalView: View {
                     }
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Send") {
+                    Button(direct ? "Lagre internt" : (revisionID == nil ? "Send" : "Lagre forslag")) {
                         Task {
-                            if await store.submit(author: author, note: note, changes: changes) {
-                                store.person = author
+                            if await store.submit(author: author, note: note, changes: changes, revising: revisionID) {
                                 dismiss()
                             }
                         }
-                    }.disabled(changes.isEmpty || author.isEmpty)
+                    }.disabled(changes.isEmpty || (!direct && author.isEmpty))
                 }
             }
             .sheet(item: $editing) { selected in
                 let day = selected.id
-                DayEditor(day: day, plan: store.plan, proposed: changes[day] ?? store.plan.working(day)) { shifts in
+                DayEditor(day: day, plan: store.plan, proposed: changes[day] ?? store.plan.working(day), direct: direct) { shifts in
                     changes[day] = shifts == store.plan.working(day) ? nil : shifts
                 }
             }
-            .confirmationDialog("Forkaste forslaget?", isPresented: $discard) {
+            .confirmationDialog("Forkaste endringene?", isPresented: $discard) {
                 Button("Forkast", role: .destructive) { dismiss() }
             }
         }
@@ -114,10 +120,11 @@ struct RequestsView: View {
             .overlay {
                 if store.plan.requests.isEmpty {
                     ContentUnavailableView("Ingen forslag", systemImage: "arrow.left.arrow.right",
-                                           description: Text("Velg en dag i Arbeidsplan for å foreslå et internt bytte."))
+                                           description: Text(store.admin ? "Velg en dag i Arbeidsplan for å gjøre en intern endring." :
+                                               "Velg en dag i Arbeidsplan for å foreslå et bytte."))
                 }
             }
-            .navigationTitle("Interne bytter")
+            .navigationTitle("Bytter og endringer")
         }
     }
 
@@ -133,7 +140,7 @@ struct RequestsView: View {
                         VStack(alignment: .leading, spacing: 5) {
                             Text(request.author).font(.headline)
                             Text(request.after.keys.sorted().map { Days.label($0, "d. MMM yyyy") }.joined(separator: ", "))
-                            Text(request.status.rawValue).font(.subheadline).foregroundStyle(.secondary)
+                            Text(request.summary).font(.subheadline).foregroundStyle(.secondary)
                         }
                     }
                 }
@@ -146,13 +153,16 @@ private struct RequestDetail: View {
     @Environment(Store.self) private var store
     @Environment(\.dismiss) private var dismiss
     let id: UUID
+    @State private var revising = false
+    @State private var confirmOfficial = false
 
     var body: some View {
         if let request = store.plan.requests.first(where: { $0.id == id }) {
             List {
                 Section {
-                    LabeledContent("Foreslått av", value: request.author)
-                    LabeledContent("Status", value: request.status.rawValue)
+                    LabeledContent(request.direct == true ? "Endret av" : "Foreslått av", value: request.author)
+                    LabeledContent("Status", value: request.summary)
+                    if request.revised == true { Text("Forslaget er redigert.") }
                     if !request.note.isEmpty { Text(request.note) }
                     if request.status == .outdated {
                         Text("Arbeidsplanen ble endret. Send et nytt forslag basert på gjeldende vakter.")
@@ -162,27 +172,39 @@ private struct RequestDetail: View {
                     Section(Days.label(day, "EEEE d. MMM yyyy")) {
                         Text("Før").font(.headline).foregroundStyle(.secondary)
                         ShiftSummary(shifts: request.before[day] ?? [])
-                        Text("Forslag").font(.headline).foregroundStyle(.teal)
+                        Text(request.status == .approved ? "Etter" : "Forslag").font(.headline).foregroundStyle(.teal)
                         ShiftSummary(shifts: request.after[day] ?? [])
                     }
                 }
                 if request.status == .pending && store.admin {
+                    Button("Rediger forslag") { revising = true }
                     Section {
-                        Button("Godkjenn alle datoer") { decide(true) }
+                        Button("Godkjenn kun internt") { decide(true) }.tint(.orange)
+                        Button("Godkjenn som offisiell") { confirmOfficial = true }.tint(.indigo)
                         Button("Avslå", role: .destructive) { decide(false) }
                     } footer: {
-                        Text("Godkjenning endrer bare arbeidsplanen.")
+                        Text("Internt endrer bare arbeidsplanen. Offisielt oppdaterer de foreslåtte vaktene på datoene over, ikke fast turnus.")
                     }
                 }
             }
-            .navigationTitle("Internt bytte")
+            .navigationTitle("Vaktendring")
             .navigationBarTitleDisplayMode(.inline)
+            .sheet(isPresented: $revising) {
+                if let day = request.after.keys.min() {
+                    ProposalView(day: day, person: request.author, request: request)
+                }
+            }
+            .onChange(of: revising) { _, value in store.editingSchedule = value }
+            .onChange(of: confirmOfficial) { _, value in store.editingSchedule = value }
+            .confirmationDialog("Endre offisiell turnus på alle viste datoer?", isPresented: $confirmOfficial, titleVisibility: .visible) {
+                Button("Bekreft offisiell endring") { decide(true, official: true) }
+            }
             .modifier(SaveError())
         }
     }
 
-    private func decide(_ approve: Bool) {
-        let next = ScheduleEdit(kind: "decision", id: id, approve: approve)
+    private func decide(_ approve: Bool, official: Bool = false) {
+        let next = ScheduleEdit(kind: "decision", id: id, approve: approve, official: official)
         Task { if await store.save(next) { dismiss() } }
     }
 }
