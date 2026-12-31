@@ -122,11 +122,108 @@ private struct ShiftSummary: View {
     }
 }
 
-struct RequestsView: View {
+struct SwapView: View {
     @Environment(Store.self) private var store
+    @Environment(\.dismiss) private var dismiss
+    @State private var week: Int
+    @State private var first: String
+    @State private var partner = ""
+    @State private var selected: [SwapPick: Shift] = [:]
+
+    init(week: Int, first: String) {
+        _week = State(initialValue: week)
+        _first = State(initialValue: first)
+    }
+
+    private var partners: [String] {
+        store.admin ? store.plan.people.filter { $0 != first } : store.plan.swapPartners ?? []
+    }
 
     var body: some View {
         NavigationStack {
+            Form {
+                Section {
+                    if store.admin {
+                        Text(store.official ? "Direkte bytte · offisiell turnus" : "Direkte bytte · kun internt")
+                        Picker("Assistent", selection: $first) {
+                            Text("Velg").tag("")
+                            ForEach(store.plan.people, id: \.self) { Text($0).tag($0) }
+                        }.onChange(of: first) { _, _ in partner = ""; selected.removeAll() }
+                    } else {
+                        Text("Bare arbeidsplanen endres når mottakeren godkjenner.")
+                    }
+                    if partners.isEmpty {
+                        Text("Ingen andre assistenter tilgjengelig.")
+                    } else {
+                        Picker("Bytt med", selection: $partner) {
+                            Text("Velg").tag("")
+                            ForEach(partners, id: \.self) { Text($0).tag($0) }
+                        }
+                        .onChange(of: partner) { _, _ in selected = selected.filter { $0.value.person == first } }
+                    }
+                } footer: {
+                    Text("Velg minst én vakt hver. Du kan velge fra flere uker.")
+                }
+                HStack {
+                    Button("‹ Uke") { week -= 7 }
+                    DatePicker("Uke", selection: Binding(get: { Days.date(week) },
+                        set: { week = Days.monday(Days.number($0)) }), displayedComponents: .date).labelsHidden()
+                    Button("Uke ›") { week += 7 }
+                }.buttonStyle(.borderless)
+                if !first.isEmpty { choices(first) }
+                if !partner.isEmpty { choices(partner) }
+                if !selected.isEmpty {
+                    let give = selected.values.filter { $0.person == first }.count
+                    Section("\(first): \(give) · \(partner): \(selected.count - give)") {
+                        ForEach(selected.keys.sorted { $0.day < $1.day }, id: \.self) { pick in
+                            if let shift = selected[pick] {
+                                Button { selected[pick] = nil } label: {
+                                    Label("\(shift.person ?? "") · \(Days.label(pick.day, "d. MMM yyyy")) · \(shift.code) \(shift.hours)",
+                                          systemImage: "minus.circle")
+                                }
+                            }
+                        }
+                        Button(!store.admin ? "Send forespørsel" : store.official ? "Bytt offisielt" : "Bytt internt") {
+                            let edit = ScheduleEdit(kind: "swap", id: UUID(), official: store.official,
+                                                    original: first, recipient: partner, picks: Array(selected.keys))
+                            Task { if await store.save(edit) { dismiss() } }
+                        }.disabled(store.saving || give == 0 || give == selected.count)
+                    }
+                }
+            }
+            .navigationTitle("Bytt vakter")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { Button("Avbryt") { dismiss() } }
+            .modifier(SaveError())
+        }
+    }
+
+    private func choices(_ owner: String) -> some View {
+        let days = week..<(week + 7)
+        let shifts = days.flatMap { day in
+            (store.official ? store.plan.shifts(day) : store.plan.working(day))
+                .filter { $0.person == owner }.map { (SwapPick(day: day, id: $0.id), $0) }
+        }
+        return Section(store.admin ? owner : owner == first ? "Du gir fra deg · \(owner)" : "Du overtar fra \(owner)") {
+            if shifts.isEmpty { Text("Ingen vakter denne uken") }
+            ForEach(shifts, id: \.0) { pick, shift in
+                Button { selected[pick] = selected[pick] == nil ? shift : nil } label: {
+                    Label("\(Days.label(pick.day, "EEE d. MMM")) · \(shift.code) \(shift.hours)",
+                          systemImage: selected[pick] == nil ? "circle" : "checkmark.circle.fill")
+                }
+            }
+        }
+    }
+}
+
+struct RequestsView: View {
+    var body: some View { NavigationStack { RequestList() } }
+}
+
+struct RequestList: View {
+    @Environment(Store.self) private var store
+
+    var body: some View {
             List {
                 if !store.plan.requests.isEmpty {
                     section("Til behandling", pending: true)
@@ -141,7 +238,6 @@ struct RequestsView: View {
                 }
             }
             .navigationTitle("Bytter og endringer")
-        }
     }
 
     @ViewBuilder
@@ -154,7 +250,7 @@ struct RequestsView: View {
                         RequestDetail(id: request.id)
                     } label: {
                         VStack(alignment: .leading, spacing: 5) {
-                            Text(request.author).font(.headline)
+                            Text(request.recipient.map { "\(request.author) → \($0)" } ?? request.author).font(.headline)
                             Text(request.after.keys.sorted().map { Days.label($0, "d. MMM yyyy") }.joined(separator: ", "))
                             Text(request.summary).font(.subheadline).foregroundStyle(.secondary)
                         }
@@ -176,7 +272,9 @@ private struct RequestDetail: View {
         if let request = store.plan.requests.first(where: { $0.id == id }) {
             List {
                 Section {
-                    LabeledContent(request.direct == true ? "Endret av" : "Foreslått av", value: request.author)
+                    LabeledContent(request.direct == true ? (request.recipient == nil ? "Endret av" : "Assistent") : "Foreslått av",
+                                   value: request.author)
+                    if let recipient = request.recipient { LabeledContent("Bytt med", value: recipient) }
                     LabeledContent("Status", value: request.summary)
                     if request.revised == true { Text("Forslaget er redigert.") }
                     if !request.note.isEmpty { Text(request.note) }
@@ -192,8 +290,13 @@ private struct RequestDetail: View {
                         ShiftSummary(shifts: request.after[day] ?? [])
                     }
                 }
+                if request.status == .pending, let recipient = request.recipient,
+                   recipient == store.shared?.employee, !store.admin {
+                    Button("Godkjenn alle · kun internt") { decide(true) }
+                    Button("Avslå", role: .destructive) { decide(false) }
+                }
                 if request.status == .pending && store.admin {
-                    Button("Rediger forslag") { revising = true }
+                    if request.recipient == nil { Button("Rediger forslag") { revising = true } }
                     Section {
                         Button("Godkjenn kun internt") { decide(true) }.tint(.orange)
                         Button("Godkjenn som offisiell") { confirmOfficial = true }.tint(.indigo)
@@ -220,7 +323,7 @@ private struct RequestDetail: View {
     }
 
     private func decide(_ approve: Bool, official: Bool = false) {
-        let next = ScheduleEdit(kind: "decision", id: id, approve: approve, official: official)
+        let next = ScheduleEdit(kind: store.admin ? "decision" : "answerSwap", id: id, approve: approve, official: official)
         Task { if await store.save(next) { dismiss() } }
     }
 }

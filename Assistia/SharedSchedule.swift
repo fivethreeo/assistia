@@ -1,5 +1,10 @@
 import Foundation
 
+struct SwapPick: Hashable, Encodable {
+    let day: Int
+    let id: UUID
+}
+
 struct ScheduleEdit: Encodable {
     let kind: String
     var id: UUID?
@@ -18,6 +23,10 @@ struct ScheduleEdit: Encodable {
     var color: Int?
     var start: Int?
     var end: Int?
+    var recipient: String?
+    var picks: [SwapPick]?
+
+    var isSwap: Bool { kind == "swap" || kind == "answerSwap" }
 }
 
 struct SharedSchedule: Decodable {
@@ -87,7 +96,8 @@ struct SharedSchedule: Decodable {
 
     func sync(change: ScheduleEdit? = nil, proposal: ChangeRequest? = nil, revising: Bool = false) async throws -> Self {
         let action: String
-        if revising { action = "revise" }
+        if change?.isSwap == true { action = "swap" }
+        else if revising { action = "revise" }
         else if let proposal { action = proposal.direct == true ? "internal" : "propose" }
         else { action = change == nil ? "load" : "change" }
         let data = try await Self.send(Input(action: action, token: token, revision: revision,

@@ -3,12 +3,14 @@ declare(strict_types=1);
 require __DIR__ . '/db.php';
 require __DIR__ . '/invitations.php';
 require __DIR__ . '/schedule.php';
+require __DIR__ . '/swaps.php';
 ini_set('display_errors', '0');
 header('Content-Type: application/json; charset=utf-8');
 header('Cache-Control: no-store');
 header('X-Content-Type-Options: nosniff');
 
 function respond(int $code, array $data): never {
+    if (PHP_SAPI === 'cli') throw new RuntimeException($data['error'] ?? 'API error', $code);
     http_response_code($code);
     echo json_encode($data, JSON_THROW_ON_ERROR);
     exit;
@@ -81,6 +83,7 @@ function proposal(object $input, object $plan, object $account): void {
     if ($revision) {
         $index = byId($plan->requests, $request->id);
         $previous = $plan->requests[$index];
+        check(!isset($previous->recipient));
         if ($previous->status !== 'Venter på svar') respond(409, ['error' => 'Forslaget er allerede behandlet.']);
         $author = $previous->author;
     } else {
@@ -194,13 +197,16 @@ try {
         exit;
     }
     if ($action === 'save') respond(426, ['error' => 'Oppdater Assistia for å lagre endringer.']);
-    if (in_array($action, ['change', 'propose', 'internal', 'revise'], true)) {
+    if (in_array($action, ['change', 'propose', 'internal', 'revise', 'swap'], true)) {
         if ($action === 'change' && !$account->is_admin) respond(403, ['error' => 'Kun administrator.']);
         if (($input->revision ?? null) !== $revision) respond(409, ['error' => 'Turnusen er endret. Oppdater før du prøver igjen.']);
         if ($action === 'change') {
             $previousPeople = $plan->people;
             check(is_object($input->change ?? null));
             applyChange($plan, $input->change, $account->login);
+        } elseif ($action === 'swap') {
+            check(is_object($input->change ?? null));
+            employeeSwap($plan, $input->change, $account, $account->is_admin ? [] : swapPartners($db, $account));
         } else {
             proposal($input, $plan, $account);
         }
@@ -226,8 +232,10 @@ try {
     }
     if (!$account->is_admin) {
         $plan->drafts = [];
+        $plan->swapPartners = swapPartners($db, $account);
         $plan->requests = array_values(array_filter($plan->requests,
-            fn($r) => !($r->direct ?? false) && $r->author === $account->employee));
+            fn($r) => !($r->direct ?? false) && ($r->author === $account->employee
+                || (isset($r->recipient) && $r->recipient === $account->employee))));
     }
     foreach ($plan->requests as $request) unset($request->history);
     respond(200, $response + ['plan' => $plan, 'revision' => $revision,

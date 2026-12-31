@@ -119,7 +119,7 @@ private fun Assistia(store: Store) {
                 color = MaterialTheme.colorScheme.error)
             key(store.online, tab) {
                 when (tab) {
-                    0, 1 -> Week(store, tab == 1, weeks, official, { official = it })
+                    0, 1 -> Week(store, tab == 1, weeks, official, { official = it }) { tab = 2 }
                     2 -> Requests(store)
                     else -> Settings(store)
                 }
@@ -197,7 +197,8 @@ fun ShiftLine(shift: Shift, plan: Plan) {
 }
 
 @Composable
-private fun Week(store: Store, mine: Boolean, weeks: PagerState, official: Boolean, mode: (Boolean) -> Unit) {
+private fun Week(store: Store, mine: Boolean, weeks: PagerState, official: Boolean, mode: (Boolean) -> Unit,
+                 requests: () -> Unit) {
     val plan = store.plan
     val week = (weeks.currentPage - EPOCH_PAGE) * 7
     val scope = rememberCoroutineScope()
@@ -240,6 +241,15 @@ private fun Week(store: Store, mine: Boolean, weeks: PagerState, official: Boole
         }
     }
     if (mine) Choice(store.person ?: "Velg medarbeider", plan.people) { store.person = plan.people[it] }
+    if (mine && (store.admin || store.employee != null)) {
+        var swapping by remember { mutableStateOf(false) }
+        val count = plan.requests.count { it.status == PENDING && (store.admin || it.recipient == store.employee) }
+        Row {
+            if (!official || store.admin) Button(onClick = { swapping = true }) { Text("Bytt vakter") }
+            TextButton(onClick = requests) { Text("Forespørsler ($count)") }
+        }
+        if (swapping) SwapPanel(store, week, official) { swapping = false }
+    }
     HorizontalPager(state = weeks, modifier = Modifier.fillMaxSize(), pageSpacing = 16.dp,
         verticalAlignment = Alignment.Top) { page ->
         val start = (page - EPOCH_PAGE) * 7
@@ -417,6 +427,69 @@ private fun Proposal(store: Store, first: Int, request: Change? = null, close: (
 }
 
 @Composable
+private fun SwapPanel(store: Store, week: Int, official: Boolean, close: () -> Unit) {
+    val people = store.plan.people
+    var me by remember { mutableStateOf(if (store.admin) store.person.orEmpty() else store.employee.orEmpty()) }
+    val partners = if (store.admin) people - me else store.plan.swapPartners.orEmpty()
+    var partner by remember { mutableStateOf("") }
+    var start by remember { mutableIntStateOf(week) }
+    val selected = remember { mutableStateMapOf<SwapPick, Shift>() }
+    Panel("Bytt vakter", close) {
+        if (partners.isEmpty()) {
+            Text("Ingen andre assistenter har konto ennå.")
+            return@Panel
+        }
+        if (store.admin) {
+            Text(if (official) "Direkte bytte · offisiell turnus" else "Direkte bytte · kun internt")
+            Choice(me.ifEmpty { "Velg assistent" }, people) {
+                me = people[it]
+                partner = ""
+                selected.clear()
+            }
+        } else Text("Bare arbeidsplanen endres når mottakeren godkjenner.")
+        Text("Velg minst én vakt hver. Du kan velge fra flere uker.")
+        Choice(partner.ifEmpty { "Bytt med" }, partners) {
+            partner = partners[it]
+            selected.keys.removeAll(selected.filterValues { s -> s.person != me && s.person != partner }.keys)
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            TextButton(onClick = { start -= 7 }) { Text("‹ Uke") }
+            DateButton(start, label(start, "d. MMM yyyy")) { start = monday(it) }
+            TextButton(onClick = { start += 7 }) { Text("Uke ›") }
+        }
+        listOf(me, partner).filter { it.isNotEmpty() }.forEach { owner ->
+            Text(if (store.admin) owner else if (owner == me) "Du gir fra deg · $me" else "Du overtar fra $owner", fontWeight = FontWeight.Bold)
+            var found = false
+            for (day in start..start + 6) {
+                val shifts = if (official) store.plan.official(day) else store.plan.working(day)
+                shifts.filter { it.person == owner }.forEach { shift ->
+                    found = true
+                    val pick = SwapPick(day, shift.id)
+                    Row(Modifier.fillMaxWidth().clickable {
+                        if (selected.remove(pick) == null) selected[pick] = shift
+                    }.padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(pick in selected, null)
+                        Text(" ${label(day, "EEE d. MMM")} · ${shift.code} ${shift.hours()}")
+                    }
+                }
+            }
+            if (!found) Text("Ingen vakter denne uken")
+        }
+        val give = selected.values.count { it.person == me }
+        Text("$me: $give · $partner: ${selected.size - give}", fontWeight = FontWeight.Bold)
+        selected.entries.sortedBy { it.key.day }.forEach { (pick, shift) ->
+            TextButton(onClick = { selected.remove(pick) }) {
+                Text("${shift.person} · ${label(pick.day)} · ${shift.code} ${shift.hours()} ×")
+            }
+        }
+        Button(enabled = !store.busy && give > 0 && give < selected.size, onClick = {
+            store.save(Edit("swap", id = uid(), original = me, official = official,
+                recipient = partner, picks = selected.keys.toList()), close)
+        }) { Text(if (!store.admin) "Send forespørsel" else if (official) "Bytt offisielt" else "Bytt internt") }
+    }
+}
+
+@Composable
 private fun Requests(store: Store) {
     val plan = store.plan
     var editing by remember { mutableStateOf<Change?>(null) }
@@ -443,7 +516,8 @@ private fun Requests(store: Store) {
         items(plan.requests.reversed().sortedBy { it.status != PENDING }, key = { it.id }) { r ->
             Card {
                 Column(Modifier.fillMaxWidth().padding(12.dp)) {
-                    Text("${r.author} · ${r.summary()}", fontWeight = FontWeight.Bold)
+                    val parties = r.recipient?.let { "${r.author} → $it" } ?: r.author
+                    Text("$parties · ${r.summary()}", fontWeight = FontWeight.Bold)
                     if (r.revised) Text("Forslaget er redigert.")
                     if (r.note.isNotBlank()) Text(r.note)
                     r.after.toSortedMap().forEach { (day, shifts) ->
@@ -453,8 +527,14 @@ private fun Requests(store: Store) {
                         if (shifts.isEmpty()) Text("Ingen vakter")
                         shifts.forEach { ShiftLine(it, plan) }
                     }
+                    if (r.recipient != null && r.recipient == store.employee && r.status == PENDING && !store.admin) {
+                        Button(onClick = { store.save(Edit("answerSwap", id = r.id, approve = true)) }) {
+                            Text("Godkjenn alle · kun internt")
+                        }
+                        TextButton(onClick = { store.save(Edit("answerSwap", id = r.id, approve = false)) }) { Text("Avslå") }
+                    }
                     if (store.admin && r.status == PENDING) {
-                        TextButton(onClick = { editing = r }) { Text("Rediger forslag") }
+                        if (r.recipient == null) TextButton(onClick = { editing = r }) { Text("Rediger forslag") }
                         Button(onClick = { store.save(Edit("decision", id = r.id, approve = true, official = false)) }) {
                             Text("Godkjenn kun internt")
                         }

@@ -27,7 +27,7 @@ def install(initial):
     for name in ["composer.json", "composer.lock"]:
         remote(f"set -eu; umask 077; cd assistia-private; cat > {name}.new; mv {name}.new {name}", (root / "server" / name).read_bytes())
     remote("cd assistia-private && composer install --no-dev --no-plugins --no-scripts --no-interaction --no-progress")
-    for name in ["db.php", "manage.php", "invitations.php", "schedule.php", "pdf.php", "api.php", "index.php"]:
+    for name in ["db.php", "manage.php", "invitations.php", "schedule.php", "swaps.php", "pdf.php", "api.php", "index.php"]:
         remote(f"set -eu; umask 077; cd assistia-private; cat > {name}.new; "
                f"php -l {name}.new; mv {name}.new {name}", (root / "server" / name).read_bytes())
         if name == "manage.php":

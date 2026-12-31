@@ -86,7 +86,7 @@ final class Store {
     }
 
     func save(_ change: ScheduleEdit) async -> Bool {
-        guard admin else { return false }
+        guard admin || change.isSwap else { return false }
         return await persist(change: change)
     }
 
@@ -181,6 +181,7 @@ struct WeekView: View {
     let mine: Bool
     @State private var editing: Int?
     @State private var choosingDate = false
+    @State private var swapping = false
     @State private var selectedDate = Date.now
     @AppStorage("compactWeek") private var compact = true
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -218,6 +219,16 @@ struct WeekView: View {
                     }
                     .pickerStyle(.menu)
                     .padding(.bottom, 6)
+                    HStack {
+                        if store.admin || !store.official {
+                            Button("Bytt vakter") { swapping = true }
+                        }
+                        let count = store.plan.requests.filter {
+                            $0.status == .pending && (store.admin || $0.recipient == store.shared?.employee)
+                        }.count
+                        NavigationLink("Forespørsler (\(count))") { RequestList() }
+                    }
+                    .buttonStyle(.bordered)
                 }
                 TabView(selection: $store.week) {
                     ForEach(store.weekPages, id: \.self) { monday in
@@ -231,6 +242,10 @@ struct WeekView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { weekToolbar }
             .sheet(isPresented: $choosingDate) { datePicker }
+            .sheet(isPresented: $swapping) {
+                SwapView(week: store.week, first: store.admin ? store.person : store.shared?.employee ?? "")
+            }
+            .onChange(of: swapping) { _, value in store.editingSchedule = value }
             .onChange(of: editing) { _, value in store.editingSchedule = value != nil }
             .sheet(isPresented: Binding(get: { editing != nil }, set: { if !$0 { editing = nil } })) {
                 if let editing {

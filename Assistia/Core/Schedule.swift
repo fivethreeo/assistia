@@ -163,6 +163,7 @@ struct ChangeRequest: Identifiable, Codable, Equatable {
     var direct: Bool?
     var official: Bool?
     var revised: Bool?
+    var recipient: String?
 
     var summary: String {
         if status == .approved {
@@ -185,6 +186,7 @@ struct Schedule: Codable, Equatable {
     var people: [String]
     var types: [ShiftType]
     var colors: [String: Int]?
+    var swapPartners: [String]?
 
     func active(_ day: Int) -> Rotation {
         scheduled.last { $0.start <= day } ?? base

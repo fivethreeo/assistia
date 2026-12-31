@@ -48,7 +48,8 @@ const val OUTDATED = "Utgått"
 data class Change(
     val id: String = uid(), val author: String, val note: String, val before: Map<Int, List<Shift>>,
     val after: Map<Int, List<Shift>>, val status: String = PENDING,
-    val direct: Boolean = false, val official: Boolean = false, val revised: Boolean = false
+    val direct: Boolean = false, val official: Boolean = false, val revised: Boolean = false,
+    val recipient: String? = null
 ) {
     fun summary() = when {
         status != APPROVED -> status
@@ -61,7 +62,8 @@ data class Change(
 data class Plan(
     val base: Rotation, val scheduled: List<Rotation>, val drafts: List<Rotation>,
     val exceptions: Map<Int, List<Shift>>, val requests: List<Change>, val internalDays: Map<Int, List<Shift>>,
-    val people: List<String>, val types: List<ShiftType>, val colors: Map<String, Int>? = null
+    val people: List<String>, val types: List<ShiftType>, val colors: Map<String, Int>? = null,
+    val swapPartners: List<String>? = null
 ) {
     fun active(day: Int) = scheduled.lastOrNull { it.start <= day } ?: base
     fun template(day: Int) = active(day).let { it.days[it.slot(day)] }

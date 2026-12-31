@@ -85,4 +85,70 @@ unset($edit->start, $edit->end);
 applyChange($plan, $edit);
 verify($plan->types[0]->start === 465 && $plan->types[0]->end === 945);
 verify(!validTimes((object)['start' => 0, 'end' => 0]) && !validTimes((object)['start' => 1440, 'end' => 60]));
+function rejected(int $code, callable $operation): void {
+    try {
+        $operation();
+    } catch (RuntimeException $error) {
+        verify($error->getCode() === $code);
+        return;
+    }
+    throw new RuntimeException("Expected rejection $code");
+}
+
+$plan = json_decode(file_get_contents(__DIR__ . '/seed.json'));
+$emil = (object)['employee' => 'Emil', 'is_admin' => false];
+$sara = (object)['employee' => 'Sara', 'is_admin' => false];
+$admin = (object)['login' => 'admin', 'is_admin' => true];
+$pick = fn(int $day, int $index = 0) => (object)['day' => $day, 'id' => working($plan, $day)[$index]->id];
+$command = (object)['kind' => 'swap', 'id' => $id, 'original' => 'Emil', 'recipient' => 'Sara',
+    'picks' => [$pick(0), $pick(1), $pick(2)]];
+$invalid = clone $command;
+$invalid->picks[] = $pick(0, 1);
+rejected(422, fn() => employeeSwap($plan, $invalid, $emil, ['Sara']));
+$command->official = true;
+rejected(403, fn() => employeeSwap($plan, $command, $emil, ['Sara']));
+foreach ([false, true] as $official) {
+    $direct = json_decode(json_encode($plan));
+    $command->official = $official;
+    employeeSwap($direct, $command, $admin, []);
+    verify(working($direct, 2)[0]->person === 'Emil' && official($direct, 0)[0]->person === ($official ? 'Sara' : 'Emil'));
+}
+$command->official = false;
+$command->picks[0]->id = strtolower($command->picks[0]->id);
+employeeSwap($plan, $command, $emil, ['Sara']);
+verify(working($plan, 0)[0]->person === 'Emil');
+$answer = (object)['kind' => 'answerSwap', 'id' => $id, 'approve' => true];
+rejected(403, fn() => employeeSwap($plan, $answer, $emil, ['Sara']));
+$stale = json_decode(json_encode($plan));
+applyChange($stale, (object)['kind' => 'date', 'day' => 1, 'shifts' => []]);
+rejected(409, fn() => employeeSwap($stale, $answer, $sara, ['Emil']));
+verify(working($stale, 0)[0]->person === 'Emil' && working($stale, 2)[0]->person === 'Sara');
+$conflict = json_decode(json_encode($plan));
+$late = clone working($plan, 0)[1];
+$late->person = 'Sara';
+$late->end = 615;
+applyChange($conflict, (object)['kind' => 'date', 'day' => -1, 'shifts' => [$late]]);
+rejected(409, fn() => employeeSwap($conflict, $answer, $sara, ['Emil']));
+verify(working($conflict, 2)[0]->person === 'Sara');
+$conflict->requests = [];
+rejected(409, fn() => employeeSwap($conflict, $command, $emil, ['Sara']));
+$late->nextDay = true;
+$late->start = 540;
+rejected(409, fn() => employeeSwap($conflict, $command, $emil, ['Sara']));
+$late->end = 600;
+employeeSwap($conflict, $command, $emil, ['Sara']);
+foreach ([false, true] as $official) {
+    $approved = json_decode(json_encode($plan));
+    applyChange($approved, (object)['kind' => 'decision', 'id' => $id, 'approve' => true, 'official' => $official], 'admin');
+    verify(working($approved, 1)[0]->person === 'Sara' && official($approved, 2)[0]->person === ($official ? 'Emil' : 'Sara'));
+}
+$declined = json_decode(json_encode($plan));
+$answer->approve = false;
+employeeSwap($declined, $answer, $sara, ['Emil']);
+verify($declined->requests[0]->status === 'Avslått' && working($declined, 0) == official($declined, 0));
+$answer->approve = true;
+employeeSwap($plan, $answer, $sara, ['Emil']);
+verify(working($plan, 0)[0]->person === 'Sara' && working($plan, 1)[0]->person === 'Sara'
+    && working($plan, 2)[0]->person === 'Emil' && official($plan, 0)[0]->person === 'Emil');
+rejected(409, fn() => employeeSwap($plan, $answer, $sara, ['Emil']));
 echo "Schedule commands passed.\n";

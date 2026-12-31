@@ -16,12 +16,15 @@ import kotlinx.coroutines.withContext
 import java.net.HttpURLConnection
 import java.net.URL
 
+data class SwapPick(val day: Int, val id: String)
+
 data class Edit(
     val kind: String, val id: String? = null, val day: Int? = null, val shifts: List<Shift>? = null,
     val draft: Rotation? = null, val all: Boolean? = null, val keep: Boolean? = null, val approve: Boolean? = null,
     val original: String? = null, val name: String? = null, val code: String? = null,
     val night: Boolean? = null, val delete: Boolean? = null, val official: Boolean? = null, val color: Int? = null,
-    val start: Int? = null, val end: Int? = null
+    val start: Int? = null, val end: Int? = null,
+    val recipient: String? = null, val picks: List<SwapPick>? = null
 )
 
 private data class Reply(val plan: Plan, val revision: Long, val admin: Boolean, val employee: String?, val token: String?)
@@ -164,8 +167,9 @@ class Store(app: Application) : AndroidViewModel(app) {
     }
 
     fun save(change: Edit, done: () -> Unit = {}) = perform {
-        check(online && admin)
-        apply(post("change", "change" to change))
+        val swap = change.kind == "swap" || change.kind == "answerSwap"
+        check(online && (admin || swap))
+        apply(post(if (swap) "swap" else "change", "change" to change))
         done()
     }
 

@@ -253,6 +253,11 @@ function schedule() {
         el('p', official ? 'scope official' : 'scope internal', official
             ? 'Offisiell turnus · uten interne bytter'
             : 'Arbeidsplan · inkluderer godkjente interne endringer'));
+    if (mine) {
+        const count = plan.requests.filter(r => pending(r) && (session.admin || r.recipient === session.employee)).length;
+        view.append(row((session.admin || !official) && button('Bytt vakter', swapEditor, 'primary'),
+            button(`Forespørsler (${count})`, () => { tab = 'Bytter'; render(); })));
+    }
     const list = el('section', 'week box stack');
     for (let day = week; day < week + 7; day++) {
         const items = (official ? published(day) : working(day)).filter(s => !mine || (person && s.person === person));
@@ -488,6 +493,61 @@ function proposal(day, request = null) {
         }, 'primary')));
 }
 
+function swapEditor() {
+    let first = session.admin ? person : session.employee, partner = '', start = week;
+    const selected = new Map(), choices = stack(), summary = stack(), partnerField = stack();
+    const send = button(!session.admin ? 'Send forespørsel' : official ? 'Bytt offisielt' : 'Bytt internt', () => {
+        const picks = Array.from(selected.values(), ({day, shift}) => ({day, id: shift.id}));
+        return save('swap', {change: {kind: 'swap', id: uid(), original: first, recipient: partner, official, picks}});
+    }, 'primary');
+    function review() {
+        const items = [...selected.values()].sort((a, b) => a.day - b.day);
+        const give = items.filter(item => item.shift.person === first).length;
+        send.disabled = !give || give === items.length;
+        summary.replaceChildren(...(items.length ? [heading(`${first}: ${give} · ${partner}: ${items.length - give}`)] : []),
+            ...items.map(({day, shift, key}) => spread(`${shift.person} · ${format(day)} · ${shift.code} ${hours(shift)}`,
+                button('Fjern', () => { selected.delete(key); draw(); }))));
+    }
+    function draw() {
+        const groups = [first, partner].filter(Boolean).map(owner => {
+            const title = session.admin ? owner : owner === first ? `Du gir fra deg · ${owner}` : `Du overtar fra ${owner}`;
+            const group = stack(heading(title));
+            for (let day = start; day < start + 7; day++) {
+                for (const shift of (official ? published(day) : working(day)).filter(s => s.person === owner)) {
+                    const key = `${day}:${shift.id}`;
+                    group.append(check(`${weekday(day)} ${format(day)} · ${shift.code} ${hours(shift)}`, selected.has(key), on => {
+                        if (on) selected.set(key, {day, shift, key});
+                        else selected.delete(key);
+                        review();
+                    }));
+                }
+            }
+            if (group.childElementCount === 1) group.append(muted('Ingen vakter denne uken'));
+            return group;
+        });
+        choices.replaceChildren(row(button('‹ Uke', () => { start -= 7; draw(); }),
+            label('Uke fra', dateInput(start, day => { start = monday(day); draw(); })),
+            button('Uke ›', () => { start += 7; draw(); })), grid(...groups));
+        review();
+    }
+    function choosePartner() {
+        const partners = session.admin ? plan.people.filter(name => name !== first) : plan.swapPartners ?? [];
+        partnerField.replaceChildren(partners.length ? label('Bytt med', select([['', 'Velg'], ...partners], partner, value => {
+            partner = value;
+            for (const [key, item] of selected) if (item.shift.person !== first) selected.delete(key);
+            draw();
+        })) : muted('Ingen andre assistenter tilgjengelig.'));
+        draw();
+    }
+    choosePartner();
+    openEditor('Bytt vakter', muted(session.admin ? (official ? 'Direkte bytte · offisiell turnus' : 'Direkte bytte · kun internt')
+        : 'Bare arbeidsplanen endres når mottakeren godkjenner.'),
+        muted('Velg minst én vakt hver. Du kan velge fra flere uker.'),
+        grid(session.admin && label('Assistent', select([['', 'Velg'], ...plan.people], first, value => {
+            first = value; partner = ''; selected.clear(); choosePartner();
+        })), partnerField), choices, summary, send);
+}
+
 function requests() {
     const view = stack(el('h1', '', 'Bytter og endringer'));
     for (const waiting of [true, false]) {
@@ -496,7 +556,7 @@ function requests() {
         view.append(heading(waiting ? 'Til behandling' : 'Historikk'));
         for (const r of entries) {
             const status = r.status === 'Godkjent' ? (r.official ? 'Godkjent · offisiell' : r.direct ? 'Direkte · internt' : 'Godkjent · internt') : r.status;
-            const card = box(spread(heading(r.author), el('span', 'badge', status)));
+            const card = box(spread(heading(r.recipient ? `${r.author} → ${r.recipient}` : r.author), el('span', 'badge', status)));
             if (r.revised) card.append(muted('Forslaget er redigert.'));
             if (r.note) card.append(el('p', '', r.note));
             const keys = Object.keys(r.after).map(Number).sort((a, b) => a - b);
@@ -505,6 +565,11 @@ function requests() {
                     stack(muted('Før'), shifts(r.before[key])),
                     stack(muted(r.status === 'Godkjent' ? 'Etter' : 'Forslag'), shifts(r.after[key]))));
             }
+            if (!session.admin && waiting && r.recipient && r.recipient === session.employee) {
+                const answer = approve => save('swap', {change: {kind: 'answerSwap', id: r.id, approve}});
+                card.append(row(button('Godkjenn alle · kun internt', () => answer(true), 'primary'),
+                    button('Avslå', () => answer(false), 'danger')));
+            }
             if (session.admin && waiting) {
                 function decide(approve, official = false) {
                     const text = !approve ? 'Avslå forslaget?' : official
@@ -512,7 +577,7 @@ function requests() {
                         : 'Godkjenn alle viste datoer kun i arbeidsplanen?';
                     if (confirm(text)) return change({kind: 'decision', id: r.id, approve, official});
                 }
-                card.append(row(button('Rediger forslag', () => proposal(keys[0], r)),
+                card.append(row(!r.recipient && button('Rediger forslag', () => proposal(keys[0], r)),
                     button('Godkjenn kun internt', () => decide(true), 'internal'),
                     button('Godkjenn som offisiell', () => decide(true, true), 'official'),
                     button('Avslå', () => decide(false), 'danger')));

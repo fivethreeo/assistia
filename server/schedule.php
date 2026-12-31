@@ -188,6 +188,10 @@ function editEntry(object $plan, object $change): void {
     $groups = [$plan->exceptions];
     foreach ([$plan->base, ...$plan->scheduled, ...$plan->drafts] as $rotation) $groups[] = $rotation->days;
     foreach ($plan->requests as $request) {
+        if ($person && isset($request->recipient) && ($request->recipient === $old || $request->author === $old)) {
+            if ($delete && $request->status === 'Venter på svar') $request->status = 'Utgått';
+            if (!$delete && $request->recipient === $old) $request->recipient = $new;
+        }
         if ($person && !$delete && $request->author === $old) $request->author = $new;
         if ($delete && !$person && !in_array($request->status, ['Godkjent', 'Venter på svar'], true)) continue;
         $groups[] = $request->before;
@@ -257,11 +261,20 @@ function applyChange(object $plan, object $change, ?string $admin = null): void 
         check(is_bool($change->approve ?? null) && $request->status === 'Venter på svar');
         check(is_bool($change->official ?? false));
         $request->official = $change->approve && ($change->official ?? false);
-        if ($change->approve && mergeRequest($plan, $request) === null) {
+        $merged = $change->approve ? mergeRequest($plan, $request) : [];
+        if ($merged === null) {
             respond(409, ['error' => 'Vakten er endret i arbeidsplanen. Ingen datoer ble endret.']);
         }
+        if (isset($request->recipient)) {
+            $request->decidedBy = $admin;
+            if ($conflict = swapConflict($plan, $request, $merged)) respond(409, ['error' => $conflict]);
+        }
         if ($request->official) {
-            foreach (mergeRequest($plan, $request, true) as $date => $shifts) {
+            $published = mergeRequest($plan, $request, true);
+            if (isset($request->recipient) && ($conflict = swapConflict($plan, $request, $published, true))) {
+                respond(409, ['error' => $conflict]);
+            }
+            foreach ($published as $date => $shifts) {
                 $plan->exceptions->{$date} = $shifts;
             }
         }
@@ -275,5 +288,6 @@ function applyChange(object $plan, object $change, ?string $admin = null): void 
     $plan->internalDays = new stdClass();
     validatePlan($plan);
     reconcile($plan);
+    if (isset($request->recipient) && $request->official) checkWorkingSwap($plan, $request);
     validatePlan($plan);
 }
