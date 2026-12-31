@@ -27,6 +27,7 @@ struct ProposalView: View {
                         Text("Velg medarbeider").tag("")
                         ForEach(store.plan.people, id: \.self) { Text($0).tag($0) }
                     }
+                    .disabled(store.shared?.employee != nil)
                     TextField("Kommentar (valgfritt)", text: $note, axis: .vertical)
                 } footer: {
                     Text("Trykk på en dag for å endre vaktene. Alle datoer godkjennes samlet. Offisiell turnus endres ikke.")

@@ -1,0 +1,58 @@
+import Foundation
+
+struct SharedSchedule: Decodable {
+    let plan: Schedule
+    let revision: Int
+    let admin: Bool
+    let employee: String?
+    var token: String?
+
+    private struct Input: Encodable {
+        let action: String
+        var token: String?
+        var revision: Int?
+        var login: String?
+        var password: String?
+        var plan: Schedule?
+        var request: ChangeRequest?
+    }
+
+    private struct Failure: Decodable, LocalizedError {
+        let error: String
+        var errorDescription: String? { error }
+    }
+
+    private static func send(_ body: Input) async throws -> Data {
+        var request = URLRequest(url: URL(string: "https://webeasy.cavabonga.no/assistia/")!)
+        request.httpMethod = "POST"
+        request.timeoutInterval = 20
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try JSONEncoder().encode(body)
+        let (data, response) = try await URLSession.shared.data(for: request)
+        guard (response as? HTTPURLResponse)?.statusCode == 200 else {
+            throw (try? JSONDecoder().decode(Failure.self, from: data))
+                ?? Failure(error: "Kunne ikke kontakte turnustjenesten.")
+        }
+        return data
+    }
+
+    static func login(_ name: String, password: String) async throws -> Self {
+        let data = try await send(Input(action: "login", login: name, password: password))
+        let session = try JSONDecoder().decode(Self.self, from: data)
+        guard session.token != nil else { throw URLError(.badServerResponse) }
+        return session
+    }
+
+    func sync(plan: Schedule? = nil, proposal: ChangeRequest? = nil) async throws -> Self {
+        let action = proposal != nil ? "propose" : (plan == nil ? "load" : "save")
+        let data = try await Self.send(Input(action: action, token: token, revision: revision,
+                                             plan: plan, request: proposal))
+        var result = try JSONDecoder().decode(Self.self, from: data)
+        result.token = token
+        return result
+    }
+
+    func logout() async {
+        _ = try? await Self.send(Input(action: "logout", token: token))
+    }
+}

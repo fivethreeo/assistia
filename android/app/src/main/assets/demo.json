@@ -1,0 +1,801 @@
+{
+  "base": {
+    "id": "55EED39B-AAC5-472C-8E12-4CE6ED3E458D",
+    "name": "Grunnturnus",
+    "start": 0,
+    "days": [
+      [
+        {
+          "id": "76CA76CE-123A-431A-A8AD-F6B609A0C5D8",
+          "code": "DV",
+          "start": 600,
+          "end": 1320,
+          "nextDay": false,
+          "person": "Emil"
+        },
+        {
+          "id": "FC0B3B41-790B-48AD-B732-F69E10B519EC",
+          "code": "NV",
+          "start": 1320,
+          "end": 600,
+          "nextDay": false,
+          "person": "Noah"
+        }
+      ],
+      [
+        {
+          "id": "71CC9B08-E5EE-498D-A15A-333AD6C2C45C",
+          "code": "DV",
+          "start": 600,
+          "end": 1320,
+          "nextDay": false,
+          "person": "Emil"
+        },
+        {
+          "id": "8C7ACF65-AE94-4B78-BF06-9C7F5E5AF4E9",
+          "code": "NV",
+          "start": 1320,
+          "end": 600,
+          "nextDay": false,
+          "person": "Noah"
+        }
+      ],
+      [
+        {
+          "id": "2C266025-B091-4713-90D6-EFC155D7063F",
+          "code": "DV",
+          "start": 600,
+          "end": 1320,
+          "nextDay": false,
+          "person": "Sara"
+        },
+        {
+          "id": "141D625C-E5EE-4BD2-A754-6F156BC5E5C3",
+          "code": "NV",
+          "start": 1320,
+          "end": 600,
+          "nextDay": false
+        }
+      ],
+      [
+        {
+          "id": "37AEB0FE-5E35-41EF-9AB9-DCA3BA3D30D2",
+          "code": "DV",
+          "start": 600,
+          "end": 1320,
+          "nextDay": false,
+          "person": "Sara"
+        },
+        {
+          "id": "DE039DAB-548F-4DF9-A261-B2DF7E73F5D6",
+          "code": "NV",
+          "start": 1320,
+          "end": 600,
+          "nextDay": false
+        }
+      ],
+      [
+        {
+          "id": "52622C7B-B984-459E-B3E7-4EEB46EB8030",
+          "code": "DV",
+          "start": 600,
+          "end": 1320,
+          "nextDay": false,
+          "person": "Nora"
+        },
+        {
+          "id": "3BA089B0-E70A-4CB6-9A1F-30B30EB0E1A5",
+          "code": "NVH",
+          "start": 1320,
+          "end": 600,
+          "nextDay": false,
+          "person": "Liv"
+        }
+      ],
+      [
+        {
+          "id": "AFB04D4B-84E9-4114-8745-C32412592A12",
+          "code": "DVH",
+          "start": 600,
+          "end": 1320,
+          "nextDay": false,
+          "person": "Nora"
+        },
+        {
+          "id": "65BE2C2F-35CD-4750-94CE-5172AF780687",
+          "code": "NVH",
+          "start": 1320,
+          "end": 600,
+          "nextDay": false,
+          "person": "Liv"
+        }
+      ],
+      [
+        {
+          "id": "D299383A-0B88-4EEB-8B63-7D2CCF04CEC9",
+          "code": "DVH",
+          "start": 600,
+          "end": 1320,
+          "nextDay": false,
+          "person": "Nora"
+        },
+        {
+          "id": "F4075D83-8B8D-490F-AD4C-8800EEE1C3CD",
+          "code": "NVS",
+          "start": 1320,
+          "end": 600,
+          "nextDay": false,
+          "person": "Liv"
+        }
+      ],
+      [
+        {
+          "id": "CD4CC334-CF02-4170-827D-F69E92E5DB51",
+          "code": "DV",
+          "start": 600,
+          "end": 1320,
+          "nextDay": false,
+          "person": "Noah"
+        },
+        {
+          "id": "BA9358E5-740D-4E30-BA83-974D024E30A0",
+          "code": "NV",
+          "start": 1320,
+          "end": 600,
+          "nextDay": false,
+          "person": "Iver"
+        }
+      ],
+      [
+        {
+          "id": "C400F626-ED3F-48A1-BF19-35E633E659DB",
+          "code": "DV",
+          "start": 600,
+          "end": 1320,
+          "nextDay": false,
+          "person": "Emil"
+        },
+        {
+          "id": "D01BD700-E9AF-4116-9EE3-70F0475BD790",
+          "code": "NV",
+          "start": 1320,
+          "end": 600,
+          "nextDay": false,
+          "person": "Sara"
+        }
+      ],
+      [
+        {
+          "id": "35317E5B-7845-4195-8B54-8433FCB4F8C0",
+          "code": "DV",
+          "start": 600,
+          "end": 1320,
+          "nextDay": false,
+          "person": "Emil"
+        },
+        {
+          "id": "9FC251A5-E241-4959-982E-6E67F38B3584",
+          "code": "NV",
+          "start": 1320,
+          "end": 600,
+          "nextDay": false,
+          "person": "Sara"
+        }
+      ],
+      [
+        {
+          "id": "2EFCC16A-097F-4357-8192-0BCC4C4CF57C",
+          "code": "DV",
+          "start": 600,
+          "end": 1320,
+          "nextDay": false,
+          "person": "Nora"
+        },
+        {
+          "id": "DC0D325D-121A-4A96-9004-3CB817E28445",
+          "code": "NV",
+          "start": 1320,
+          "end": 600,
+          "nextDay": false,
+          "person": "Sara"
+        }
+      ],
+      [
+        {
+          "id": "DEC88D73-1A72-4E1E-BCC4-D0DBCA9D244E",
+          "code": "DV",
+          "start": 600,
+          "end": 1320,
+          "nextDay": false,
+          "person": "Noah"
+        },
+        {
+          "id": "F014B509-A516-4742-89CD-898824D2E599",
+          "code": "NVH",
+          "start": 1320,
+          "end": 600,
+          "nextDay": false,
+          "person": "Emil"
+        }
+      ],
+      [
+        {
+          "id": "2FE8B291-BF69-4CE6-9FD2-3AB85FE20ECF",
+          "code": "DVH",
+          "start": 600,
+          "end": 1320,
+          "nextDay": false,
+          "person": "Noah"
+        },
+        {
+          "id": "2040C13F-F34D-469F-9626-E63E0DBB0590",
+          "code": "NVH",
+          "start": 1320,
+          "end": 600,
+          "nextDay": false,
+          "person": "Emil"
+        }
+      ],
+      [
+        {
+          "id": "E87FC2C0-E51B-44AA-88A4-871F7A910AB0",
+          "code": "DVH",
+          "start": 600,
+          "end": 1320,
+          "nextDay": false,
+          "person": "Noah"
+        },
+        {
+          "id": "0CAA4875-EE97-40ED-8681-91A88799E6E3",
+          "code": "NVS",
+          "start": 1320,
+          "end": 600,
+          "nextDay": false,
+          "person": "Emil"
+        }
+      ],
+      [
+        {
+          "id": "608D0EF9-AA42-45AB-BDFA-2ACBD647D19B",
+          "code": "DV",
+          "start": 600,
+          "end": 1320,
+          "nextDay": false,
+          "person": "Nora"
+        },
+        {
+          "id": "71B34FD5-A96D-4976-8AFF-35A93214F77B",
+          "code": "NV",
+          "start": 1320,
+          "end": 600,
+          "nextDay": false,
+          "person": "Iver"
+        }
+      ],
+      [
+        {
+          "id": "E35B4C30-EAD2-428F-A58F-5702D1610D4D",
+          "code": "DV",
+          "start": 600,
+          "end": 1320,
+          "nextDay": false,
+          "person": "Sara"
+        },
+        {
+          "id": "22C6BFE4-68D1-4835-BAED-B5A5F810FD80",
+          "code": "NV",
+          "start": 1320,
+          "end": 600,
+          "nextDay": false,
+          "person": "Liv"
+        }
+      ],
+      [
+        {
+          "id": "186C065A-84C7-4E3F-93A1-7500DCCCF582",
+          "code": "DV",
+          "start": 600,
+          "end": 1320,
+          "nextDay": false,
+          "person": "Sara"
+        },
+        {
+          "id": "511C9C69-3075-4A71-AF26-FAD01622305B",
+          "code": "NV",
+          "start": 1320,
+          "end": 600,
+          "nextDay": false,
+          "person": "Nora"
+        }
+      ],
+      [
+        {
+          "id": "DD6CDA3A-FF65-474C-8285-E23CB4499E38",
+          "code": "DV",
+          "start": 600,
+          "end": 1320,
+          "nextDay": false,
+          "person": "Emil"
+        },
+        {
+          "id": "940BCD4C-A34E-45E8-98D4-C94A1BD62617",
+          "code": "NV",
+          "start": 1320,
+          "end": 600,
+          "nextDay": false,
+          "person": "Nora"
+        }
+      ],
+      [
+        {
+          "id": "F2CDF72B-21F2-4290-AB03-A5F38F7890B3",
+          "code": "DV",
+          "start": 600,
+          "end": 1320,
+          "nextDay": false,
+          "person": "Iver"
+        },
+        {
+          "id": "313D3F1C-3669-49C9-8230-2E6BD6529B87",
+          "code": "NVH",
+          "start": 1320,
+          "end": 600,
+          "nextDay": false,
+          "person": "Sara"
+        }
+      ],
+      [
+        {
+          "id": "3391F77E-C96A-45E1-8566-87F043ED0671",
+          "code": "DVH",
+          "start": 600,
+          "end": 1320,
+          "nextDay": false,
+          "person": "Iver"
+        },
+        {
+          "id": "03A9C50A-2AF3-47CE-917E-48BAC4D6A0CE",
+          "code": "NVH",
+          "start": 1320,
+          "end": 600,
+          "nextDay": false,
+          "person": "Sara"
+        }
+      ],
+      [
+        {
+          "id": "4213C9C3-4831-45D4-81E9-960248079076",
+          "code": "DVH",
+          "start": 600,
+          "end": 1320,
+          "nextDay": false,
+          "person": "Iver"
+        },
+        {
+          "id": "4CB68666-7694-4F6D-B601-A940BE122BD5",
+          "code": "NVS",
+          "start": 1320,
+          "end": 600,
+          "nextDay": false,
+          "person": "Sara"
+        }
+      ],
+      [
+        {
+          "id": "56724B0C-D897-4F69-A570-0B8FA1B06F97",
+          "code": "DV",
+          "start": 600,
+          "end": 1320,
+          "nextDay": false,
+          "person": "Nora"
+        },
+        {
+          "id": "6FF65132-C3AB-4A51-8D56-5F378AC4555E",
+          "code": "NV",
+          "start": 1320,
+          "end": 600,
+          "nextDay": false,
+          "person": "Iver"
+        }
+      ],
+      [
+        {
+          "id": "781E051F-FDB8-4D70-A872-340E653289F8",
+          "code": "DV",
+          "start": 600,
+          "end": 1320,
+          "nextDay": false,
+          "person": "Noah"
+        },
+        {
+          "id": "D69E6AEB-6516-4C25-B727-99C02EC3FC99",
+          "code": "NV",
+          "start": 1320,
+          "end": 600,
+          "nextDay": false,
+          "person": "Liv"
+        }
+      ],
+      [
+        {
+          "id": "6328CB67-8FA3-434D-99E6-49E30FCE8FC5",
+          "code": "DV",
+          "start": 600,
+          "end": 1320,
+          "nextDay": false
+        },
+        {
+          "id": "3BD940A8-642B-4A7F-A5A6-601151C9C88F",
+          "code": "NV",
+          "start": 1320,
+          "end": 600,
+          "nextDay": false,
+          "person": "Emil"
+        }
+      ],
+      [
+        {
+          "id": "A7248021-69BB-41F6-8267-F67F07A98951",
+          "code": "DV",
+          "start": 600,
+          "end": 1320,
+          "nextDay": false
+        },
+        {
+          "id": "6E95E10F-8645-4F5D-833F-9318CDD5F020",
+          "code": "NV",
+          "start": 1320,
+          "end": 600,
+          "nextDay": false,
+          "person": "Emil"
+        }
+      ],
+      [
+        {
+          "id": "C498EE16-581C-4447-870E-24D3D16445C6",
+          "code": "DV",
+          "start": 600,
+          "end": 1320,
+          "nextDay": false,
+          "person": "Liv"
+        },
+        {
+          "id": "6DC083B0-5B2B-4F1A-B42E-DB41670D1DA2",
+          "code": "NVH",
+          "start": 1320,
+          "end": 600,
+          "nextDay": false,
+          "person": "Nora"
+        }
+      ],
+      [
+        {
+          "id": "FD1D7AD8-E74E-4C4C-A3D3-9830CA5DBF7F",
+          "code": "DVH",
+          "start": 600,
+          "end": 1320,
+          "nextDay": false,
+          "person": "Liv"
+        },
+        {
+          "id": "9D6935D8-1AB4-4882-964F-BB7857BC41C4",
+          "code": "NVH",
+          "start": 1320,
+          "end": 600,
+          "nextDay": false,
+          "person": "Nora"
+        }
+      ],
+      [
+        {
+          "id": "5B229D6E-337F-47B2-97FA-9C74D336DECD",
+          "code": "DVH",
+          "start": 600,
+          "end": 1320,
+          "nextDay": false,
+          "person": "Liv"
+        },
+        {
+          "id": "F483727F-ECC5-4F64-B259-829076D2C846",
+          "code": "NVS",
+          "start": 1320,
+          "end": 600,
+          "nextDay": false,
+          "person": "Nora"
+        }
+      ],
+      [
+        {
+          "id": "7D2305C7-DC24-47CD-B383-1341EFF81A58",
+          "code": "DV",
+          "start": 600,
+          "end": 1320,
+          "nextDay": false,
+          "person": "Emil"
+        },
+        {
+          "id": "93040ADC-47E2-43FE-8A80-A9E453681EED",
+          "code": "NV",
+          "start": 1320,
+          "end": 600,
+          "nextDay": false,
+          "person": "Sara"
+        }
+      ],
+      [
+        {
+          "id": "EC68BB4F-CC0E-4C3C-8C35-8BF4E203D297",
+          "code": "DV",
+          "start": 600,
+          "end": 1320,
+          "nextDay": false,
+          "person": "Noah"
+        },
+        {
+          "id": "C7A20304-FBA0-4007-ABB3-867812B9FA48",
+          "code": "NV",
+          "start": 1320,
+          "end": 600,
+          "nextDay": false,
+          "person": "Sara"
+        }
+      ],
+      [
+        {
+          "id": "A9290BCB-55AE-4C2F-AE78-1FE5FDC7634D",
+          "code": "DV",
+          "start": 600,
+          "end": 1320,
+          "nextDay": false,
+          "person": "Nora"
+        },
+        {
+          "id": "20C9789B-7920-4450-A650-477A58B22556",
+          "code": "NV",
+          "start": 1320,
+          "end": 600,
+          "nextDay": false,
+          "person": "Sara"
+        }
+      ],
+      [
+        {
+          "id": "2E59D627-5D3A-49E5-A09D-075E1CB9B419",
+          "code": "DV",
+          "start": 600,
+          "end": 1320,
+          "nextDay": false,
+          "person": "Nora"
+        },
+        {
+          "id": "1C8E3322-023F-4F60-8149-5096AB5FFA67",
+          "code": "NV",
+          "start": 1320,
+          "end": 600,
+          "nextDay": false,
+          "person": "Liv"
+        }
+      ],
+      [
+        {
+          "id": "AB924767-5A91-4F1D-9BA7-3F8CD2378B6A",
+          "code": "DV",
+          "start": 600,
+          "end": 1320,
+          "nextDay": false,
+          "person": "Emil"
+        },
+        {
+          "id": "53AFAAC4-4764-4F2F-BC4A-F2005EFD1194",
+          "code": "NVH",
+          "start": 1320,
+          "end": 600,
+          "nextDay": false,
+          "person": "Noah"
+        }
+      ],
+      [
+        {
+          "id": "D8BFB45E-E806-4B7C-9446-7CB9812B593D",
+          "code": "DVH",
+          "start": 600,
+          "end": 1320,
+          "nextDay": false,
+          "person": "Emil"
+        },
+        {
+          "id": "9E8F4E01-DCE1-4BAA-BDA0-2F5A17DC1C72",
+          "code": "NVH",
+          "start": 1320,
+          "end": 600,
+          "nextDay": false,
+          "person": "Noah"
+        }
+      ],
+      [
+        {
+          "id": "E573B5E7-D5A3-4033-A0B2-7727CC8457CF",
+          "code": "DVH",
+          "start": 600,
+          "end": 1320,
+          "nextDay": false,
+          "person": "Emil"
+        },
+        {
+          "id": "FB069233-C269-41B5-8AD7-47690908E07F",
+          "code": "NVS",
+          "start": 1320,
+          "end": 600,
+          "nextDay": false,
+          "person": "Noah"
+        }
+      ],
+      [
+        {
+          "id": "63C7DBAC-13F8-4E99-BE30-E7EFA7A2161F",
+          "code": "DV",
+          "start": 600,
+          "end": 1320,
+          "nextDay": false,
+          "person": "Sara"
+        },
+        {
+          "id": "A34FCF98-0B03-443C-B55D-7A998D9B92E9",
+          "code": "NV",
+          "start": 1320,
+          "end": 600,
+          "nextDay": false,
+          "person": "Iver"
+        }
+      ],
+      [
+        {
+          "id": "8C8F5FAF-D55F-4FA5-92D7-1303DF1C53EE",
+          "code": "DV",
+          "start": 600,
+          "end": 1320,
+          "nextDay": false,
+          "person": "Nora"
+        },
+        {
+          "id": "BA6C1037-FEA1-4096-BE8D-5568CE97C384",
+          "code": "NV",
+          "start": 1320,
+          "end": 600,
+          "nextDay": false,
+          "person": "Emil"
+        }
+      ],
+      [
+        {
+          "id": "5EF672B6-8E2C-4325-97E4-79BD9FD5CC31",
+          "code": "DV",
+          "start": 600,
+          "end": 1320,
+          "nextDay": false,
+          "person": "Liv"
+        },
+        {
+          "id": "EAE88302-E852-4E80-94EC-B77CBC74AB3E",
+          "code": "NV",
+          "start": 1320,
+          "end": 600,
+          "nextDay": false,
+          "person": "Emil"
+        }
+      ],
+      [
+        {
+          "id": "CA0AB055-CA8C-4709-A5B1-D8FC0F92B8A7",
+          "code": "DV",
+          "start": 600,
+          "end": 1320,
+          "nextDay": false,
+          "person": "Nora"
+        },
+        {
+          "id": "A3E0E81E-1A1E-4B65-B425-AE6709963F74",
+          "code": "NV",
+          "start": 1320,
+          "end": 600,
+          "nextDay": false,
+          "person": "Emil"
+        }
+      ],
+      [
+        {
+          "id": "06BE5A8A-468B-4C8A-A187-C86DACA5B9FD",
+          "code": "DV",
+          "start": 600,
+          "end": 1320,
+          "nextDay": false,
+          "person": "Sara"
+        },
+        {
+          "id": "FC3530B1-7D86-44F2-AAAF-1EC94A969E86",
+          "code": "NVH",
+          "start": 1320,
+          "end": 600,
+          "nextDay": false,
+          "person": "Iver"
+        }
+      ],
+      [
+        {
+          "id": "E832F0DB-ACB1-4DE4-9AF4-92ABC9F2523C",
+          "code": "DVH",
+          "start": 600,
+          "end": 1320,
+          "nextDay": false,
+          "person": "Sara"
+        },
+        {
+          "id": "9C2E3152-7C09-4386-B50E-25A6A061AA8D",
+          "code": "NVH",
+          "start": 1320,
+          "end": 600,
+          "nextDay": false,
+          "person": "Iver"
+        }
+      ],
+      [
+        {
+          "id": "55A4E3A6-3795-406E-A6D4-901FE5D0C3C1",
+          "code": "DVH",
+          "start": 600,
+          "end": 1320,
+          "nextDay": false,
+          "person": "Sara"
+        },
+        {
+          "id": "72C28413-A275-4B6E-857C-A5B7E6D426E0",
+          "code": "NVS",
+          "start": 1320,
+          "end": 600,
+          "nextDay": false,
+          "person": "Iver"
+        }
+      ]
+    ]
+  },
+  "scheduled": [],
+  "drafts": [],
+  "exceptions": {},
+  "requests": [],
+  "internalDays": {},
+  "people": [
+    "Emil",
+    "Iver",
+    "Liv",
+    "Noah",
+    "Nora",
+    "Sara"
+  ],
+  "types": [
+    {
+      "code": "DV",
+      "name": "Dag",
+      "night": false
+    },
+    {
+      "code": "DVH",
+      "name": "Dag helg",
+      "night": false
+    },
+    {
+      "code": "NV",
+      "name": "Natt",
+      "night": true
+    },
+    {
+      "code": "NVH",
+      "name": "Natt helg",
+      "night": true
+    },
+    {
+      "code": "NVS",
+      "name": "Natt søndag",
+      "night": true
+    }
+  ]
+}

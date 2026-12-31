@@ -3,6 +3,8 @@ import SwiftUI
 struct SettingsView: View {
     @Environment(Store.self) private var store
     @State private var editor: Editor?
+    @State private var login = ""
+    @State private var password = ""
 
     private enum Editor: Identifiable {
         case cycle(Rotation), draft(UUID), person(String?), type(ShiftType?), day(Int)
@@ -13,13 +15,32 @@ struct SettingsView: View {
         @Bindable var store = store
         NavigationStack {
             Form {
-                Section {
-                    Picker("Modus", selection: $store.admin) {
-                        Text("Bruker").tag(false)
-                        Text("Administrator").tag(true)
-                    }.pickerStyle(.segmented)
-                } footer: {
-                    Text("Lokal demo uten innlogging. Endringer lagres bare på denne enheten.")
+                if let session = store.shared {
+                    Section("Felles turnus") {
+                        LabeledContent("Rolle", value: session.admin ? "Administrator" : (session.employee ?? "Bruker"))
+                        Button("Oppdater fra server") { Task { await store.connect() } }
+                        Button("Logg ut", role: .destructive) { Task { await store.disconnect() } }
+                    }
+                } else {
+                    Section("Felles turnus") {
+                        TextField("Brukernavn", text: $login)
+                            .textInputAutocapitalization(.never).autocorrectionDisabled()
+                        SecureField("Passord", text: $password)
+                        Button("Logg inn") {
+                            Task {
+                                await store.connect(login: login, password: password)
+                                password = ""
+                            }
+                        }.disabled(login.isEmpty || password.isEmpty)
+                    }
+                    Section {
+                        Picker("Modus", selection: $store.admin) {
+                            Text("Bruker").tag(false)
+                            Text("Administrator").tag(true)
+                        }.pickerStyle(.segmented)
+                    } footer: {
+                        Text("Lokal demo uten innlogging. Endringer lagres bare på denne enheten.")
+                    }
                 }
                 if store.admin {
                     Section {

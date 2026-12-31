@@ -11,3 +11,9 @@ DerivedData/
 *.cer
 *.ipa
 *.xcarchive/
+android/.gradle/
+android/.kotlin/
+android/local.properties
+android/**/build/
+*.apk
+__pycache__/

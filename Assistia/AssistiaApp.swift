@@ -6,12 +6,13 @@ final class Store {
     private(set) var plan = Schedule.printed()
     private(set) var ready = false
     private(set) var saving = false
+    private(set) var shared: SharedSchedule?
     var failure: String?
     var admin = false
     var official = false
     var week = Days.monday(Days.number(.now))
     var person = UserDefaults.standard.string(forKey: "person") ?? "" {
-        didSet { UserDefaults.standard.set(person, forKey: "person") }
+        didSet { if shared == nil { UserDefaults.standard.set(person, forKey: "person") } }
     }
 
     init(service: any ScheduleService = MockServer()) {
@@ -28,6 +29,40 @@ final class Store {
         }
     }
 
+    private func apply(_ session: SharedSchedule) {
+        shared = session
+        plan = session.plan
+        admin = session.admin
+        person = session.employee ?? (plan.people.contains(person) ? person : "")
+    }
+
+    func connect(login: String? = nil, password: String = "") async {
+        guard !saving else { return }
+        saving = true
+        defer { saving = false }
+        do {
+            if let login {
+                let session = try await SharedSchedule.login(login, password: password)
+                apply(session)
+            } else if let shared {
+                let session = try await shared.sync()
+                apply(session)
+            }
+        } catch { failure = error.localizedDescription }
+    }
+
+    func disconnect() async {
+        guard !saving, let previous = shared else { return }
+        saving = true
+        defer { saving = false }
+        shared = nil
+        admin = false
+        plan = .printed()
+        person = UserDefaults.standard.string(forKey: "person") ?? ""
+        await load()
+        await previous.logout()
+    }
+
     func save(_ next: Schedule) async -> Bool {
         guard admin else { return false }
         var validated = next
@@ -39,16 +74,21 @@ final class Store {
         var next = plan
         next.propose(author: author, note: note, changes: changes)
         guard next.requests.count > plan.requests.count else { return false }
-        return await persist(next)
+        return await persist(next, proposal: next.requests.last)
     }
 
-    private func persist(_ next: Schedule) async -> Bool {
+    private func persist(_ next: Schedule, proposal: ChangeRequest? = nil) async -> Bool {
         guard !saving else { return false }
         saving = true
         defer { saving = false }
         do {
-            try await service.save(next)
-            plan = next
+            if let shared {
+                let session = try await shared.sync(plan: proposal == nil ? next : nil, proposal: proposal)
+                apply(session)
+            } else {
+                try await service.save(next)
+                plan = next
+            }
             return true
         } catch {
             failure = error.localizedDescription
@@ -205,7 +245,7 @@ struct WeekView: View {
                     .id(store.week)
                 }
             }
-            .navigationTitle(mine ? "Mine vakter" : "Turnus")
+            .navigationTitle(mine ? "Mine vakter" : (store.shared == nil ? "Turnus · Demo" : "Turnus"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
@@ -246,7 +286,7 @@ struct WeekView: View {
             .sheet(isPresented: Binding(get: { editing != nil }, set: { if !$0 { editing = nil } })) {
                 if let editing {
                     if store.official { DayEditor(day: editing, plan: store.plan) }
-                    else { ProposalView(day: editing, person: store.person) }
+                    else { ProposalView(day: editing, person: store.shared?.employee ?? store.person) }
                 }
             }
         }

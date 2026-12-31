@@ -1,0 +1,153 @@
+<?php
+declare(strict_types=1);
+require __DIR__ . '/db.php';
+ini_set('display_errors', '0');
+header('Content-Type: application/json; charset=utf-8');
+header('Cache-Control: no-store');
+header('X-Content-Type-Options: nosniff');
+
+function respond(int $code, array $data): never {
+    http_response_code($code);
+    echo json_encode($data, JSON_THROW_ON_ERROR);
+    exit;
+}
+
+function check(bool $ok): void {
+    if (!$ok) respond(422, ['error' => 'Ugyldig turnus eller endring.']);
+}
+
+function validDay($day): bool {
+    return is_int($day) && abs($day) <= 365000;
+}
+
+function validateShifts($shifts, object $plan): void {
+    check(is_array($shifts) && count($shifts) <= 100);
+    $ids = [];
+    foreach ($shifts as $shift) {
+        check(is_object($shift) && is_string($shift->id ?? null)
+            && preg_match('/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/iD', $shift->id)
+            && !isset($ids[$shift->id]) && in_array($shift->code ?? null, array_column($plan->types, 'code'), true)
+            && (!isset($shift->person) || in_array($shift->person, $plan->people, true))
+            && is_bool($shift->nextDay ?? null)
+            && is_int($shift->start ?? null) && is_int($shift->end ?? null)
+            && min($shift->start, $shift->end) >= 0 && max($shift->start, $shift->end) < 1440
+            && $shift->start !== $shift->end);
+        $ids[$shift->id] = true;
+    }
+}
+
+function validatePlan($plan): void {
+    check(is_object($plan) && is_array($plan->people ?? null) && is_array($plan->types ?? null)
+        && count($plan->types) > 0 && is_array($plan->requests ?? null)
+        && is_array($plan->scheduled ?? null) && is_array($plan->drafts ?? null)
+        && is_object($plan->exceptions ?? null) && is_object($plan->internalDays ?? null));
+    foreach ($plan->people as $name) check(is_string($name) && trim($name) !== '');
+    foreach ($plan->types as $type) {
+        check(is_string($type->code ?? null) && is_string($type->name ?? null) && is_bool($type->night ?? null));
+    }
+    foreach ([$plan->base, ...$plan->scheduled, ...$plan->drafts] as $rotation) {
+        check(is_array($rotation->days ?? null) && count($rotation->days) >= 7
+            && count($rotation->days) <= 364 && count($rotation->days) % 7 === 0
+            && validDay($rotation->start ?? null) && is_string($rotation->name ?? null));
+        foreach ($rotation->days as $shifts) validateShifts($shifts, $plan);
+    }
+    foreach ([$plan->exceptions, $plan->internalDays] as $days) {
+        foreach ($days as $day => $shifts) {
+            check((string)(int)$day === (string)$day && validDay((int)$day));
+            validateShifts($shifts, $plan);
+        }
+    }
+}
+
+function working(object $plan, int $day): array {
+    $rotation = $plan->base;
+    foreach ($plan->scheduled as $candidate) {
+        if ($candidate->start <= $day) $rotation = $candidate;
+    }
+    $offset = $day - 7 * (int)floor($rotation->start / 7);
+    $length = count($rotation->days);
+    return $plan->internalDays->{$day} ?? $plan->exceptions->{$day}
+        ?? $rotation->days[(($offset % $length) + $length) % $length];
+}
+
+function proposal(object $input, object $plan, object $account): void {
+    $request = $input->request ?? null;
+    check(is_object($request) && is_object($request->after ?? null) && count((array)$request->after) > 0
+        && count((array)$request->after) <= 42 && is_string($request->note ?? null)
+        && strlen($request->note) <= 2000 && is_string($request->id ?? null)
+        && preg_match('/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/iD', $request->id)
+        && !in_array($request->id, array_column($plan->requests, 'id'), true));
+    $author = $account->is_admin ? ($request->author ?? null) : $account->employee;
+    check(in_array($author, $plan->people, true));
+    $before = new stdClass();
+    foreach ($request->after as $day => $shifts) {
+        check((string)(int)$day === (string)$day && validDay((int)$day));
+        validateShifts($shifts, $plan);
+        $before->{$day} = working($plan, (int)$day);
+    }
+    $plan->requests[] = (object)['id' => $request->id, 'author' => $author, 'note' => $request->note,
+        'before' => $before, 'after' => $request->after, 'status' => 'Venter på svar'];
+}
+
+try {
+    if ($_SERVER['REQUEST_METHOD'] === 'GET') respond(200, ['service' => 'Assistia', 'version' => 1]);
+    if ($_SERVER['REQUEST_METHOD'] !== 'POST') respond(405, []);
+    $raw = file_get_contents('php://input', false, null, 0, 4194305);
+    if (strlen($raw) > 4194304) respond(413, []);
+    $input = json_decode($raw, false, 64);
+    check(is_object($input));
+    $db = database();
+    $action = $input->action ?? '';
+    $response = [];
+    if ($action === 'login') {
+        $query = $db->prepare('SELECT * FROM assistia_accounts WHERE login=?');
+        $query->execute([$input->login ?? '']);
+        $account = $query->fetch();
+        if (!$account || !password_verify($input->password ?? '', $account->password_hash)) {
+            usleep(450000);
+            respond(401, ['error' => 'Feil brukernavn eller passord.']);
+        }
+        $response['token'] = bin2hex(random_bytes(32));
+        $db->exec('DELETE FROM assistia_sessions WHERE expires < UTC_TIMESTAMP()');
+        $db->prepare('INSERT INTO assistia_sessions VALUES(?,?,DATE_ADD(UTC_TIMESTAMP(), INTERVAL 12 HOUR))')
+            ->execute([hash('sha256', $response['token']), $account->login]);
+    } else {
+        $digest = hash('sha256', $input->token ?? '');
+        $query = $db->prepare('SELECT a.* FROM assistia_accounts a JOIN assistia_sessions s ON a.login=s.login
+            WHERE s.digest=? AND s.expires > UTC_TIMESTAMP()');
+        $query->execute([$digest]);
+        $account = $query->fetch();
+        if (!$account) respond(401, ['error' => 'Logg inn på nytt.']);
+        if ($action === 'logout') {
+            $db->prepare('DELETE FROM assistia_sessions WHERE digest=?')->execute([$digest]);
+            respond(200, ['ok' => true]);
+        }
+    }
+    $row = $db->query('SELECT * FROM assistia_schedule WHERE id=1')->fetch();
+    $plan = json_decode($row->plan, false, 64, JSON_THROW_ON_ERROR);
+    $revision = (int)$row->revision;
+    if ($action === 'save' || $action === 'propose') {
+        if ($action === 'save' && !$account->is_admin) respond(403, ['error' => 'Kun administrator.']);
+        if (($input->revision ?? null) !== $revision) respond(409, ['error' => 'Turnusen er endret. Oppdater før du prøver igjen.']);
+        if ($action === 'save') {
+            $plan = $input->plan ?? null;
+            validatePlan($plan);
+        } else {
+            proposal($input, $plan, $account);
+        }
+        $query = $db->prepare('UPDATE assistia_schedule SET plan=?, revision=revision+1 WHERE id=1 AND revision=?');
+        $query->execute([json_encode($plan, JSON_THROW_ON_ERROR), $revision]);
+        if (!$query->rowCount()) respond(409, ['error' => 'Oppdater turnusen og prøv igjen.']);
+        $revision++;
+    } elseif (!in_array($action, ['login', 'load'], true)) {
+        respond(400, []);
+    }
+    if (!$account->is_admin) {
+        $plan->drafts = [];
+        $plan->requests = array_values(array_filter($plan->requests, fn($r) => $r->author === $account->employee));
+    }
+    respond(200, $response + ['plan' => $plan, 'revision' => $revision,
+        'admin' => (bool)$account->is_admin, 'employee' => $account->employee]);
+} catch (Throwable $e) {
+    respond(500, ['error' => 'Kunne ikke behandle forespørselen.']);
+}

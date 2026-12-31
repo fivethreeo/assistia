@@ -1,0 +1,326 @@
+package no.assistia.android
+
+import android.app.DatePickerDialog
+import android.app.TimePickerDialog
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.viewModels
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import java.time.LocalDate
+import java.time.temporal.ChronoUnit
+
+class MainActivity : ComponentActivity() {
+    private val store by viewModels<Store>()
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContent {
+            MaterialTheme(colorScheme = lightColorScheme(primary = Color(0xff006b64),
+                primaryContainer = Color(0xffc2f4e9), background = Color(0xfff5f8fa))) {
+                Assistia(store)
+            }
+        }
+    }
+}
+
+@Composable
+private fun Assistia(store: Store) {
+    var tab by remember { mutableIntStateOf(0) }
+    var week by remember { mutableIntStateOf(monday(today())) }
+    var official by remember { mutableStateOf(false) }
+    val tabs = listOf("Turnus", "Mine", "Bytter", "Innstillinger")
+    Scaffold(bottomBar = {
+        NavigationBar {
+            tabs.forEachIndexed { i, title ->
+                NavigationBarItem(selected = tab == i, onClick = { tab = i },
+                    icon = { Text(listOf("▦", "◉", "⇄", "⚙")[i], style = MaterialTheme.typography.titleLarge) },
+                    label = { Text(title) })
+            }
+        }
+    }) { padding ->
+        Column(Modifier.padding(padding).padding(horizontal = 16.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                Text(tabs[tab], Modifier.weight(1f), style = MaterialTheme.typography.headlineSmall)
+                Text(if (!store.online) "Lokal demo" else if (store.admin) "Administrator" else "Felles",
+                    color = MaterialTheme.colorScheme.primary)
+                if (store.online) TextButton(onClick = store::refresh, enabled = !store.busy) { Text("Oppdater") }
+            }
+            if (store.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+            key(store.online, tab) {
+                when (tab) {
+                    0, 1 -> Week(store, tab == 1, week, { week = it }, official, { official = it })
+                    2 -> Requests(store)
+                    else -> Settings(store)
+                }
+            }
+        }
+    }
+    store.message?.let {
+        AlertDialog(onDismissRequest = { store.message = null }, text = { Text(it) },
+            confirmButton = { TextButton(onClick = { store.message = null }) { Text("OK") } })
+    }
+}
+
+@Composable
+fun Panel(title: String, close: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+    Dialog(onDismissRequest = close, properties = DialogProperties(usePlatformDefaultWidth = false, dismissOnClickOutside = false)) {
+        Surface(Modifier.fillMaxSize()) {
+            Column(Modifier.safeDrawingPadding().imePadding().padding(16.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
+                    TextButton(onClick = close) { Text("Lukk") }
+                }
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp),
+                    content = content)
+            }
+        }
+    }
+}
+
+@Composable
+fun Choice(title: String, labels: List<String>, select: (Int) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        OutlinedButton(onClick = { open = true }) { Text("$title ▾") }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            labels.forEachIndexed { i, name ->
+                DropdownMenuItem(text = { Text(name) }, onClick = { open = false; select(i) })
+            }
+        }
+    }
+}
+
+@Composable
+fun DateButton(day: Int, title: String = label(day), select: (Int) -> Unit) {
+    val context = LocalContext.current
+    val current = date(day)
+    TextButton(onClick = {
+        DatePickerDialog(context, { _, year, month, d ->
+            select(ChronoUnit.DAYS.between(date(0), LocalDate.of(year, month + 1, d)).toInt())
+        }, current.year, current.monthValue - 1, current.dayOfMonth).show()
+    }) { Text(title) }
+}
+
+@Composable
+fun ShiftLine(shift: Shift, plan: Plan) {
+    val night = plan.types.firstOrNull { it.code == shift.code }?.night == true
+    Row(Modifier.fillMaxWidth().padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text((if (night) "☾ " else "☀ ") + shift.code, Modifier.widthIn(min = 70.dp),
+            color = if (night) Color(0xff424792) else Color(0xff8b5500))
+        Text(shift.person ?: "Ledig", Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
+        Text(shift.hours(), style = MaterialTheme.typography.bodySmall)
+    }
+}
+
+@Composable
+private fun Week(store: Store, mine: Boolean, week: Int, navigate: (Int) -> Unit, official: Boolean, mode: (Boolean) -> Unit) {
+    val plan = store.plan
+    var editing by remember { mutableStateOf<Int?>(null) }
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+        FilterChip(selected = !official, onClick = { mode(false) }, label = { Text("Arbeidsplan") })
+        FilterChip(selected = official, onClick = { mode(true) }, label = { Text("Offisiell") })
+        TextButton(onClick = { navigate(monday(today())) }) { Text("I dag") }
+    }
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+        TextButton(onClick = { navigate(week - 7) }) { Text("‹ Uke") }
+        DateButton(week, label(week, "d. MMM") + " – " + label(week + 6, "d. MMM yyyy")) { navigate(monday(it)) }
+        TextButton(onClick = { navigate(week + 7) }) { Text("Uke ›") }
+    }
+    val rotation = plan.active(week)
+    Text("${rotation.name} · Uke ${rotation.slot(week) / 7 + 1} av ${rotation.days.size / 7}",
+        style = MaterialTheme.typography.labelLarge)
+    if (mine) Choice(store.person ?: "Velg medarbeider", plan.people) { store.person = plan.people[it] }
+    val days = (week..week + 6).associateWith { day ->
+        (if (official) plan.official(day) else plan.working(day)).filter {
+            !mine || (store.person != null && it.person == store.person)
+        }
+    }.filterValues { !mine || it.isNotEmpty() }
+    if (days.isEmpty()) Text("Ingen vakter å vise", Modifier.padding(20.dp))
+    key(week) {
+        LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(vertical = 8.dp)) {
+            items(days.keys.toList()) { day ->
+                val internal = !official && plan.internalDays.containsKey(day)
+                Card(Modifier.fillMaxWidth().clickable(enabled = !official || store.admin) { editing = day },
+                    colors = CardDefaults.cardColors(containerColor = when {
+                        internal -> Color(0xffffedce)
+                        day == today() -> MaterialTheme.colorScheme.primaryContainer
+                        else -> Color.White
+                    })) {
+                    Column(Modifier.padding(12.dp)) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text(label(day, "EEEE d. MMM"), fontWeight = FontWeight.Bold)
+                            Text(when {
+                                internal -> "Internt endret"
+                                day in plan.exceptions -> "Datoendring"
+                                official && store.admin -> "Rediger"
+                                !official -> "Foreslå"
+                                else -> ""
+                            }, color = MaterialTheme.colorScheme.primary)
+                        }
+                        if (plan.active(day).id != rotation.id) Text(plan.active(day).name)
+                        if (days.getValue(day).isEmpty()) Text("Ingen vakter")
+                        days.getValue(day).forEach { ShiftLine(it, plan) }
+                    }
+                }
+            }
+        }
+    }
+    editing?.let { day ->
+        if (official) OfficialEditor(store, day) { editing = null }
+        else Proposal(store, day) { editing = null }
+    }
+}
+
+@Composable
+private fun OfficialEditor(store: Store, day: Int, close: () -> Unit) {
+    val plan = store.plan
+    var repeating by remember { mutableStateOf(false) }
+    var shifts by remember { mutableStateOf(plan.official(day)) }
+    val original = if (repeating) plan.template(day) else plan.official(day)
+    Panel(label(day), close) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Switch(checked = repeating, enabled = shifts == original, onCheckedChange = {
+                repeating = it
+                shifts = if (it) plan.template(day) else plan.official(day)
+            })
+            Text(if (repeating) " Fast turnus · ${plan.active(day).name}" else " Kun denne datoen")
+        }
+        ShiftList(plan, shifts) { shifts = it }
+        Button(enabled = shifts != original && !store.busy, onClick = {
+            val rotation = plan.active(day)
+            store.save(if (repeating) plan.replace(rotation.replace(rotation.slot(day), shifts))
+                else plan.copy(exceptions = plan.exceptions + (day to shifts)), close)
+        }) { Text("Lagre") }
+        if (!repeating && day in plan.exceptions) {
+            TextButton(onClick = { store.save(plan.copy(exceptions = plan.exceptions - day), close) }) {
+                Text("Gjenopprett fast turnus")
+            }
+        }
+    }
+}
+
+@Composable
+fun ShiftList(plan: Plan, shifts: List<Shift>, update: (List<Shift>) -> Unit) {
+    var editing by remember { mutableStateOf<Shift?>(null) }
+    shifts.forEach { shift ->
+        Card(Modifier.clickable { editing = shift }) {
+            Box(Modifier.padding(10.dp)) { ShiftLine(shift, plan) }
+        }
+    }
+    OutlinedButton(onClick = { editing = plan.types.first().shift() }) { Text("+ Legg til vakt") }
+    editing?.let { shift ->
+        val existing = shift in shifts
+        ShiftEditor(plan, shift, existing, { editing = null }) { parts ->
+            update(if (existing) shifts.flatMap { if (it.id == shift.id) parts else listOf(it) } else shifts + parts)
+            editing = null
+        }
+    }
+}
+
+@Composable
+private fun TimeButton(title: String, time: Int, select: (Int) -> Unit) {
+    val context = LocalContext.current
+    OutlinedButton(onClick = {
+        TimePickerDialog(context, { _, h, m -> select(h * 60 + m) }, time / 60, time % 60, true).show()
+    }) { Text("$title ${clock(time)}") }
+}
+
+@Composable
+private fun ShiftEditor(plan: Plan, initial: Shift, existing: Boolean, close: () -> Unit, apply: (List<Shift>) -> Unit) {
+    var shift by remember { mutableStateOf(initial) }
+    var split by remember { mutableStateOf(false) }
+    var cut by remember(shift.start, shift.end) { mutableIntStateOf((shift.start + shift.duration() / 2) % 1440) }
+    var second by remember { mutableStateOf<String?>(null) }
+    val parts = if (split) shift.split(cut, second) else listOf(shift)
+    Panel("Vakt", close) {
+        Choice(shift.code, plan.types.map { "${it.code} · ${it.name}" }) { i ->
+            val defaults = plan.types.first { it.code == shift.code }.shift()
+            val type = plan.types[i]
+            shift = if (!shift.nextDay && shift.start == defaults.start && shift.end == defaults.end)
+                type.shift().copy(id = shift.id, person = shift.person) else shift.copy(code = type.code)
+        }
+        Choice(shift.person ?: "Ledig", listOf("Ledig") + plan.people) { shift = shift.copy(person = plan.people.getOrNull(it - 1)) }
+        Row {
+            TimeButton("Fra", shift.start) { shift = shift.copy(start = it) }
+            TimeButton("Til", shift.end) { shift = shift.copy(end = it) }
+        }
+        FilterChip(shift.nextDay, { shift = shift.copy(nextDay = !shift.nextDay) }, { Text("Starter neste dag") })
+        FilterChip(split, { split = !split }, { Text("Del vakt") })
+        if (split) {
+            TimeButton("Bytte", cut) { cut = it }
+            Choice(second ?: "Andre del · ledig", listOf("Ledig") + plan.people) { second = plan.people.getOrNull(it - 1) }
+        }
+        if (parts == null || shift.duration() == 0) Text("Sjekk klokkeslettene.")
+        else {
+            parts.forEach { ShiftLine(it, plan) }
+            Button(onClick = { apply(parts) }) { Text("Ferdig") }
+        }
+        if (existing) TextButton(onClick = { apply(emptyList()) }) { Text("Slett vakt") }
+    }
+}
+
+@Composable
+private fun Proposal(store: Store, first: Int, close: () -> Unit) {
+    val plan = store.plan
+    var author by remember { mutableStateOf(store.employee ?: store.person) }
+    var note by remember { mutableStateOf("") }
+    var changes by remember { mutableStateOf(mapOf(first to plan.working(first))) }
+    Panel("Internt forslag", close) {
+        if (store.employee == null) Choice(author ?: "Foreslått av", plan.people) { author = plan.people[it] }
+        OutlinedTextField(note, { note = it }, label = { Text("Kommentar") })
+        changes.toSortedMap().forEach { (day, shifts) ->
+            key(day) {
+                Text(label(day), fontWeight = FontWeight.Bold)
+                ShiftList(plan, shifts) { changes = changes + (day to it) }
+            }
+        }
+        DateButton(first + 1, "+ Legg til dato") { if (it !in changes) changes = changes + (it to plan.working(it)) }
+        val after = changes.filter { (day, shifts) -> shifts != plan.working(day) }
+        Button(enabled = author in plan.people && after.isNotEmpty() && !store.busy, onClick = {
+            store.propose(Change(author = author!!, note = note, before = after.keys.associateWith(plan::working), after = after), close)
+        }) { Text("Send til godkjenning") }
+    }
+}
+
+@Composable
+private fun Requests(store: Store) {
+    val plan = store.plan
+    if (plan.requests.isEmpty()) Text("Trykk på en dag i Arbeidsplan for å foreslå et bytte.")
+    LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        items(plan.requests.reversed().sortedBy { it.status != PENDING }, key = { it.id }) { r ->
+            Card {
+                Column(Modifier.fillMaxWidth().padding(12.dp)) {
+                    Text("${r.author} · ${r.status}", fontWeight = FontWeight.Bold)
+                    if (r.note.isNotBlank()) Text(r.note)
+                    r.after.toSortedMap().forEach { (day, shifts) ->
+                        Text(label(day) + " · Før")
+                        r.before[day]?.forEach { ShiftLine(it, plan) }
+                        Text("Forslag", color = MaterialTheme.colorScheme.primary)
+                        if (shifts.isEmpty()) Text("Ingen vakter")
+                        shifts.forEach { ShiftLine(it, plan) }
+                    }
+                    if (store.admin && r.status == PENDING) Row {
+                        Button(onClick = { store.save(plan.decide(r, true)) }) { Text("Godkjenn") }
+                        TextButton(onClick = { store.save(plan.decide(r, false)) }) { Text("Avslå") }
+                    }
+                }
+            }
+        }
+    }
+}
