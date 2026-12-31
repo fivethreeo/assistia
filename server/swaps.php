@@ -45,8 +45,10 @@ function swapConflict(object $plan, object $request, array $merged, bool $offici
 
 function employeeSwap(object $plan, object $command, object $account, array $partners): void {
     $admin = (bool)$account->is_admin;
+    $replace = ($command->kind ?? '') === 'reassign';
+    if ($replace && !$admin) respond(403, ['error' => 'Kun administrator kan erstatte assistenter.']);
     $me = $admin ? ($command->original ?? null) : ($account->employee ?? null);
-    check(is_string($me) && in_array($me, $plan->people, true));
+    if (!$replace) check(is_string($me) && in_array($me, $plan->people, true));
     check(is_bool($command->official ?? false));
     $official = $command->official ?? false;
     if (!$admin && $official) respond(403, ['error' => 'Kun administrator kan endre offisiell turnus.']);
@@ -68,11 +70,11 @@ function employeeSwap(object $plan, object $command, object $account, array $par
     $partner = $command->recipient ?? null;
     $picks = $command->picks ?? null;
     $note = $command->note ?? '';
-    check(($command->kind ?? '') === 'swap' && !in_array($id, array_column($plan->requests, 'id'), true)
-        && is_string($partner) && $partner !== $me && ($admin || in_array($partner, $partners, true))
+    check(($replace || ($command->kind ?? '') === 'swap') && !in_array($id, array_column($plan->requests, 'id'), true)
+        && is_string($partner) && ($replace || $partner !== $me) && ($admin || in_array($partner, $partners, true))
         && (($admin && $partner === '') || in_array($partner, $plan->people, true))
         && is_string($note) && strlen($note) <= 2000
-        && is_array($picks) && count($picks) >= 2 && count($picks) <= 4200);
+        && is_array($picks) && count($picks) >= ($replace ? 1 : 2) && count($picks) <= 4200);
     $before = new stdClass();
     $after = new stdClass();
     $owners = [];
@@ -90,15 +92,20 @@ function employeeSwap(object $plan, object $command, object $account, array $par
         $shift = clone $before->{$day}[$index];
         // An empty recipient represents an open shift, never an employee name.
         $owner = $shift->person ?? '';
-        check(in_array($owner, [$me, $partner], true));
+        if (!$replace) check(in_array($owner, [$me, $partner], true));
         $owners[$owner] = true;
-        if ($owner === $me && $partner === '') unset($shift->person);
-        else $shift->person = $owner === $me ? $partner : $me;
+        $destination = $replace || $owner === $me ? $partner : $me;
+        if ($destination === '') unset($shift->person);
+        else $shift->person = $destination;
         $after->{$day}[$index] = $shift;
     }
-    check(count($owners) === 2);
-    $request = (object)['id' => $id, 'author' => $me, 'recipient' => $partner, 'note' => $note,
+    if ($replace) {
+        check(count($owners) > 1 || !isset($owners[$partner]));
+        $note = 'Erstatt assistent: ' . ($partner === '' ? 'Ledig' : $partner);
+    } else check(count($owners) === 2);
+    $request = (object)['id' => $id, 'author' => $replace ? $account->login : $me, 'note' => $note,
         'before' => $before, 'after' => $after, 'status' => 'Venter på svar', 'official' => false];
+    if (!$replace) $request->recipient = $partner;
     if ($conflict = swapConflict($plan, $request, (array)$after, $official)) respond(409, ['error' => $conflict]);
     $plan->requests[] = $request;
     if ($admin) {

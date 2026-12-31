@@ -22,6 +22,7 @@ let session, plan, busy = false, polling = false, dirty = false;
 let week = monday(today()), tab = 'Turnus', official = false, person = '';
 let sixWeeks = false;
 let swapSelection = null;
+let replacing = false;
 let invite = location.pathname === endpoint + 'invite' ? location.hash.slice(1) : '';
 if (invite) history.replaceState(null, '', endpoint);
 
@@ -224,10 +225,10 @@ const slot = (r, day) => ((day - monday(r.start)) % r.days.length + r.days.lengt
 const template = day => active(day).days[slot(active(day), day)];
 const published = day => plan.exceptions[day] ?? template(day);
 const working = day => plan.internalDays[day] ?? published(day);
-function shifts(items, swapDay = null) {
+function shifts(items, selectable = null) {
     if (!items.length) return muted('Ingen vakter');
     return grid(items.map(s => {
-        const card = swapDay === null ? el('div') : swapShift(swapDay, s);
+        const card = selectable ? selectable(s) : el('div');
         card.className = plan.types.find(t => t.code === s.code)?.night ? 'shift night' : 'shift';
         card.append(el('strong', '', s.person || 'Ledig'), el('span', 'muted', `${s.code} · ${hours(s)}`));
         return card;
@@ -273,10 +274,14 @@ function schedule() {
             ? 'Offisiell turnus · uten interne bytter'
             : 'Arbeidsplan · inkluderer godkjente interne endringer'));
     if (swapSelection) {
-        view.append(swapBar());
+        view.append(replacing ? replacementBar(swapSelection, () => { swapSelection = null; render(); },
+            recipient => save('swap', {change: {kind: 'reassign', id: uid(), recipient, official,
+                picks: [...swapSelection.values()].map(({day, shift}) => ({day, id: shift.id}))}})) : swapBar());
     } else {
         const count = plan.requests.filter(r => pending(r) && (session.admin || r.recipient === session.employee)).length;
-        view.append(row((session.admin || !official) && button('Bytt vakter', () => { swapSelection = new Map(); render(); }, 'primary'),
+        function begin(replace) { replacing = replace; swapSelection = new Map(); render(); }
+        view.append(row((session.admin || !official) && button('Bytt vakter', () => begin(false), 'primary'),
+            session.admin && button('Erstatt assistent', () => begin(true)),
             mine && button(`Forespørsler (${count})`, () => { tab = 'Bytter'; render(); })));
     }
     for (let start = week; start < week + (sixWeeks ? 42 : 7); start += 7) {
@@ -305,7 +310,7 @@ function weekList(monday, mine) {
             () => official ? editOfficial(day) : proposal(day)) : null;
         if (swapSelection && edit) edit.classList.add('reserved');
         list.append(el('article', `day${sixWeeks ? ' stack' : ''}${day === today() ? ' today' : ''}`, title,
-            shifts(items, swapSelection ? day : null), edit));
+            shifts(items, swapSelection ? shift => swapShift(day, shift) : null), edit));
     }
     if (!list.childElementCount) list.append(el('p', 'day', person ? 'Ingen vakter denne uken.' : 'Velg medarbeider.'));
     let start;
@@ -538,15 +543,39 @@ function swapParties() {
     return [...names].sort((a, b) => Number(!a) - Number(!b));
 }
 
-function swapShift(day, shift) {
-    const key = `${day}:${shift.id}`, chosen = swapSelection.has(key), parties = swapParties();
+function selectableShift(day, shift, selection, redraw) {
+    const key = `${day}:${shift.id}`, chosen = selection.has(key);
     const b = toggle('', chosen, () => {
-        if (chosen) swapSelection.delete(key);
-        else swapSelection.set(key, {day, shift});
-        render();
+        if (chosen) selection.delete(key);
+        else selection.set(key, {day, shift});
+        redraw();
         document.getElementById(key).focus({preventScroll: true});
     });
     b.id = key;
+    return b;
+}
+
+function replacementBar(selection, cancel, apply, draft = false) {
+    const items = [...selection.values()].sort((a, b) => a.day - b.day);
+    const target = select([['-', 'Velg assistent'], ['', 'Ledig'], ...plan.people], '-', () => {
+        replace.disabled = target.selectedIndex === 0 || !items.some(({shift}) => (shift.person ?? '') !== target.value);
+    });
+    const replace = button(draft ? 'Endre i utkast' : official ? 'Erstatt offisielt' : 'Erstatt internt', () => {
+        const lines = items.map(({day, shift}) =>
+            `${draft ? `Uke ${Math.floor(day / 7) + 1} ${weekday(day)}` : format(day)} · ${shift.code} ${hours(shift)} · ${shift.person || 'Ledig'}`);
+        if (confirm(`${replace.textContent}: ${items.length} vakter → ${target.value || 'Ledig'}?\n\n${lines.join('\n')}`)) {
+            return apply(target.value);
+        }
+    }, 'primary');
+    replace.disabled = true;
+    return el('div', 'swap-bar box cluster spread', items.length ? `${items.length} valgt` : 'Trykk på vaktene du vil endre',
+        row(label('Erstatt med', target), replace, button('Avbryt', cancel)));
+}
+
+function swapShift(day, shift) {
+    const b = selectableShift(day, shift, swapSelection, render);
+    if (replacing) return b;
+    const parties = swapParties();
     b.disabled = (parties.length === 2 && !parties.includes(shift.person ?? '')) ||
         (!session.admin && (!shift.person || (shift.person !== session.employee && !plan.swapPartners?.includes(shift.person))));
     return b;
@@ -642,6 +671,7 @@ function editDraft(draft, existing) {
     name.required = true;
     const start = dateInput(draft.start, day => { draft.start = day; });
     const calendar = stack();
+    let selection = null;
     let index = 0;
     function draw() {
         const weeks = draft.days.length / 7;
@@ -650,34 +680,46 @@ function editDraft(draft, existing) {
             draw();
         });
         const controls = row(label('Turnusuke', selector));
-        if (weeks < 52) controls.append(button('+ Uke', () => {
+        if (!selection && weeks < 52) controls.append(button('+ Uke', () => {
             draft.days.push(...Array.from({length: 7}, () => []));
             dirty = true;
             index = weeks;
             draw();
         }));
-        if (weeks > 1) controls.append(button('Fjern siste uke', () => {
+        if (!selection && weeks > 1) controls.append(button('Fjern siste uke', () => {
             if (!confirm(`Slett uke ${weeks} fra utkastet?`)) return;
             draft.days.splice(-7);
             dirty = true;
             index = Math.min(index, weeks - 2);
             draw();
         }));
+        if (!selection) controls.append(button('Erstatt assistent', () => { selection = new Map(); draw(); }));
         calendar.replaceChildren(controls);
+        actions.hidden = !!selection;
+        if (selection) {
+            const finish = () => { selection = null; draw(); };
+            calendar.append(replacementBar(selection, finish, recipient => {
+                for (const {shift} of selection.values()) {
+                    if (recipient) shift.person = recipient;
+                    else delete shift.person;
+                }
+                dirty = true;
+                finish();
+            }, true));
+        }
         for (let day = index * 7; day < index * 7 + 7; day++) {
             const items = draft.days[day];
             const line = stack();
             function summary() {
-                line.replaceChildren(spread(el('h3', '', weekday(day)), button('Rediger vakter', () => {
+                line.replaceChildren(spread(el('h3', '', weekday(day)), !selection && button('Rediger vakter', () => {
                     line.replaceChildren(heading(weekday(day)), shiftEditor(items),
                         button('Ferdig med dagen', () => { validate(items); summary(); }));
-                })), shifts(items));
+                })), shifts(items, selection ? shift => selectableShift(day, shift, selection, draw) : null));
             }
             summary();
             calendar.append(line);
         }
     }
-    draw();
     function saveDraft(publish) {
         validate(draft.days.flat());
         if (!draft.name.trim()) throw Error('Gi turnusen et navn.');
@@ -699,6 +741,7 @@ function editDraft(draft, existing) {
     if (existing) actions.append(button('Slett utkast', () => {
         if (confirm('Slette utkastet?')) return change({kind: 'removeDraft', id: draft.id});
     }, 'danger'));
+    draw();
     openEditor('Utkast · ikke publisert', grid(label('Navn', name), label('Startdato', start)), calendar, actions);
 }
 

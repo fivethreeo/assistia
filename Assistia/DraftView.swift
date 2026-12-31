@@ -10,6 +10,8 @@ struct DraftView: View {
     @State private var replaceAll = false
     @State private var publishing = false
     @State private var deleting = false
+    @State private var replacing = false
+    @State private var selected: [SwapPick: Shift] = [:]
 
     private struct Slot: Identifiable { let id: Int }
 
@@ -22,23 +24,26 @@ struct DraftView: View {
                             LabeledContent("Navn, start og lengde",
                                            value: Days.label(draft.start, "d. MMM yyyy"))
                         }
+                        .disabled(replacing)
                     } footer: {
                         Text("Bare synlig for administrator. Lagrede endringer påvirker ikke publisert turnus.")
                     }
                     Section {
                         Stepper("Uke \(week + 1) av \(draft.weeks)", value: $week, in: 0...(draft.weeks - 1))
+                        if replacing {
+                            ReplacementBar(selected: selected, draft: draft, cancel: finishReplacement, done: finishReplacement)
+                        } else {
+                            Button("Erstatt assistent") { replacing = true }
+                        }
                         let offset = min(week, draft.weeks - 1) * 7
                         ForEach(offset..<(offset + 7), id: \.self) { i in
-                            Button { editing = Slot(id: i) } label: {
-                                VStack(alignment: .leading, spacing: 5) {
-                                    Text(Days.label(i, "EEEE").capitalized).font(.headline)
-                                    if draft.days[i].isEmpty {
-                                        Text("Ingen vakter").foregroundStyle(.secondary)
-                                    }
-                                    ForEach(draft.days[i]) { ShiftRow(shift: $0) }
+                            if replacing { daySummary(i, draft.days[i]) }
+                            else {
+                                Button { editing = Slot(id: i) } label: {
+                                    daySummary(i, draft.days[i])
                                 }
+                                .buttonStyle(.plain)
                             }
-                            .buttonStyle(.plain)
                         }
                     }
                     Section {
@@ -61,6 +66,7 @@ struct DraftView: View {
                     } footer: {
                         Text("Overlapp sjekkes bare i utkastet, for vakter med medarbeider.")
                     }
+                    .disabled(replacing)
                     Section {
                         Picker("Publisering", selection: $replaceAll) {
                             Text("Bytt fra startdato").tag(false)
@@ -85,8 +91,10 @@ struct DraftView: View {
                             Text("Fra \(Days.label(draft.start, "EEEE d. MMM yyyy")) i uke 1 til neste planlagte bytte. En turnus med samme startdato flyttes til utkast.")
                         }
                     }
+                    .disabled(replacing)
                     Section {
                         Button("Slett utkast", role: .destructive) { deleting = true }
+                            .disabled(replacing)
                             .confirmationDialog("Slette utkastet?", isPresented: $deleting) {
                                 Button("Slett", role: .destructive) {
                                     let next = ScheduleEdit(kind: "removeDraft", id: id)
@@ -108,6 +116,25 @@ struct DraftView: View {
             }
         }
         .modifier(SaveError())
+    }
+
+    private func daySummary(_ day: Int, _ shifts: [Shift]) -> some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Text(Days.label(day, "EEEE").capitalized).font(.headline)
+            if shifts.isEmpty { Text("Ingen vakter").foregroundStyle(.secondary) }
+            ForEach(shifts) { shift in
+                let pick = SwapPick(day: day, id: shift.id)
+                let target = SwapTarget(enabled: true, chosen: selected[pick] != nil) {
+                    selected[pick] = selected[pick] == nil ? shift : nil
+                }
+                ShiftRow(shift: shift).modifier(replacing ? target : SwapTarget())
+            }
+        }
+    }
+
+    private func finishReplacement() {
+        replacing = false
+        selected.removeAll()
     }
 
     private func publish(keep: Bool) {

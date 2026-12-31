@@ -182,6 +182,7 @@ struct WeekView: View {
     @State private var editing: Int?
     @State private var choosingDate = false
     @State private var swapping = false
+    @State private var replacing = false
     @State private var selected: [SwapPick: Shift] = [:]
     @State private var reviewing = false
     @State private var selectedDate = Date.now
@@ -222,11 +223,18 @@ struct WeekView: View {
                     .pickerStyle(.menu)
                     .padding(.bottom, 6)
                 }
-                if swapping {
+                if replacing {
+                    ReplacementBar(selected: selected, cancel: { swapping = false }) {
+                        swapping = false
+                    }
+                } else if swapping {
                     swapBar
                 } else {
                     HStack {
                         if store.admin || !store.official { Button("Bytt vakter") { swapping = true } }
+                        if store.admin {
+                            Button("Erstatt assistent") { replacing = true; swapping = true }
+                        }
                         if mine {
                             let count = store.plan.requests.filter {
                                 $0.status == .pending && (store.admin || $0.recipient == store.shared?.employee)
@@ -253,7 +261,9 @@ struct WeekView: View {
                     swapping = false
                 }
             }
-            .onChange(of: swapping) { _, value in if !value { selected.removeAll() } }
+            .onChange(of: swapping) { _, value in
+                if !value { replacing = false; selected.removeAll() }
+            }
             .onChange(of: store.official) { swapping = false }
             .onChange(of: store.shared?.revision) {
                 if swapping && !store.saving {
@@ -300,7 +310,7 @@ struct WeekView: View {
         let available = store.admin || owner == store.shared?.employee || store.plan.swapPartners?.contains(owner) == true
         let enabled = (store.admin || !owner.isEmpty) && available && (parties.count < 2 || parties.contains(owner))
         let chosen = selected[pick] != nil
-        return SwapTarget(enabled: enabled, chosen: chosen) {
+        return SwapTarget(enabled: replacing || enabled, chosen: chosen) {
             selected[pick] = chosen ? nil : shift
         }
     }

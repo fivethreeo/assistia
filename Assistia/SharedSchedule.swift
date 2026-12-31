@@ -26,7 +26,7 @@ struct ScheduleEdit: Encodable {
     var recipient: String?
     var picks: [SwapPick]?
 
-    var isSwap: Bool { kind == "swap" || kind == "answerSwap" }
+    var isSwap: Bool { kind == "swap" || kind == "answerSwap" || kind == "reassign" }
 }
 
 struct SharedSchedule: Decodable {

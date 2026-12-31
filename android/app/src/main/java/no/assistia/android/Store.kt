@@ -167,7 +167,7 @@ class Store(app: Application) : AndroidViewModel(app) {
     }
 
     fun save(change: Edit, done: () -> Unit = {}) = perform {
-        val swap = change.kind == "swap" || change.kind == "answerSwap"
+        val swap = change.kind == "swap" || change.kind == "answerSwap" || change.kind == "reassign"
         check(online && (admin || swap))
         apply(post(if (swap) "swap" else "change", "change" to change))
         done()

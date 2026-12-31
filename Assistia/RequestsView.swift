@@ -122,6 +122,68 @@ private struct ShiftSummary: View {
     }
 }
 
+struct ReplacementBar: View {
+    @Environment(Store.self) private var store
+    let selected: [SwapPick: Shift]
+    var draft: Rotation?
+    let cancel: () -> Void
+    let done: () -> Void
+    @State private var reviewing = false
+    @State private var target: String?
+
+    private var scope: String {
+        draft != nil ? "Utkast" : store.official ? "Offisiell" : "Internt"
+    }
+
+    var body: some View {
+        HStack {
+            Button("Avbryt", action: cancel).buttonStyle(.borderless)
+            Button("Erstatt assistent (\(selected.count))") { target = nil; reviewing = true }
+                .buttonStyle(.borderedProminent).disabled(selected.isEmpty)
+        }
+        .sheet(isPresented: $reviewing) {
+            NavigationStack {
+                List {
+                    Picker("Erstatt med", selection: $target) {
+                        Text("Velg assistent").tag(String?.none)
+                        Text("Ledig").tag(Optional(""))
+                        ForEach(store.plan.people, id: \.self) { Text($0).tag(Optional($0)) }
+                    }
+                    ForEach(selected.keys.sorted { $0.day < $1.day }, id: \.self) { pick in
+                        if let shift = selected[pick] {
+                            let date = draft == nil ? Days.label(pick.day, "d. MMM yyyy") :
+                                "Uke \(pick.day / 7 + 1) · \(Days.label(pick.day, "EEEE"))"
+                            Text("\(date) · \(shift.person ?? "Ledig") · \(shift.code) \(shift.hours)")
+                        }
+                    }
+                    Button("Bekreft · \(scope)") { save() }
+                        .disabled(target == nil || !selected.values.contains { ($0.person ?? "") != target })
+                }
+                .navigationTitle("Erstatt assistent")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar { Button("Tilbake") { reviewing = false } }
+                .modifier(SaveError())
+            }
+        }
+    }
+
+    private func save() {
+        guard let target else { return }
+        let edit: ScheduleEdit
+        if var draft {
+            for pick in selected.keys {
+                guard let index = draft.days[pick.day].firstIndex(where: { $0.id == pick.id }) else { return }
+                draft.days[pick.day][index].person = target.isEmpty ? nil : target
+            }
+            edit = ScheduleEdit(kind: "draft", draft: draft)
+        } else {
+            edit = ScheduleEdit(kind: "reassign", id: UUID(), official: store.official,
+                                recipient: target, picks: Array(selected.keys))
+        }
+        Task { if await store.save(edit) { reviewing = false; done() } }
+    }
+}
+
 struct SwapReview: View {
     @Environment(Store.self) private var store
     @Environment(\.dismiss) private var dismiss

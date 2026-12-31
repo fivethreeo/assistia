@@ -201,6 +201,41 @@ fun ShiftLine(shift: Shift, plan: Plan, modifier: Modifier = Modifier) {
 }
 
 @Composable
+fun SelectableShift(day: Int, shift: Shift, plan: Plan, selected: MutableMap<SwapPick, Shift>, enabled: Boolean = true) {
+    val pick = SwapPick(day, shift.id)
+    val chosen = pick in selected
+    val accent = MaterialTheme.colorScheme.primary
+    val highlight = if (chosen) Modifier.background(accent.copy(alpha = .12f)).border(2.dp, accent) else Modifier
+    ShiftLine(shift, plan, highlight.alpha(if (enabled) 1f else .45f)
+        .toggleable(value = chosen, enabled = enabled) {
+            if (it) selected[pick] = shift else selected.remove(pick)
+        })
+}
+
+@Composable
+fun Replacement(store: Store, selected: Map<SwapPick, Shift>, scope: String, cancel: () -> Unit, apply: (String) -> Unit) {
+    var review by remember { mutableStateOf(false) }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        TextButton(onClick = cancel) { Text("Avbryt") }
+        Button(enabled = selected.isNotEmpty(), onClick = { review = true }) { Text("Erstatt assistent (${selected.size})") }
+    }
+    if (review) {
+        var target by remember { mutableStateOf<String?>(null) }
+        Panel("Erstatt assistent · $scope", { review = false }) {
+            Choice(target?.ifEmpty { "Ledig" } ?: "Velg assistent", listOf("Ledig") + store.plan.people) {
+                target = store.plan.people.getOrNull(it - 1).orEmpty()
+            }
+            selected.entries.sortedBy { it.key.day }.forEach { (pick, shift) ->
+                val date = if (scope == "Utkast") "Uke ${pick.day / 7 + 1} · ${label(pick.day, "EEEE")}" else label(pick.day)
+                Text("$date · ${shift.person ?: "Ledig"} · ${shift.code} ${shift.hours()}")
+            }
+            Button(enabled = !store.busy && target != null && selected.values.any { it.person.orEmpty() != target },
+                onClick = { target?.let(apply) }) { Text("Bekreft · $scope") }
+        }
+    }
+}
+
+@Composable
 private fun Week(store: Store, mine: Boolean, weeks: PagerState, official: Boolean, mode: (Boolean) -> Unit,
                  requests: () -> Unit) {
     val plan = store.plan
@@ -215,6 +250,7 @@ private fun Week(store: Store, mine: Boolean, weeks: PagerState, official: Boole
     }
     var editing by remember { mutableStateOf<Int?>(null) }
     var swapping by remember(plan, official) { mutableStateOf(false) }
+    var replacing by remember(plan, official) { mutableStateOf(false) }
     var reviewing by remember(plan, official) { mutableStateOf(false) }
     val selected = remember(plan, official) { mutableStateMapOf<SwapPick, Shift>() }
     val parties = (listOfNotNull(store.employee.takeUnless { store.admin }) +
@@ -250,7 +286,13 @@ private fun Week(store: Store, mine: Boolean, weeks: PagerState, official: Boole
         }
     }
     if (mine && !swapping) Choice(store.person ?: "Velg medarbeider", plan.people) { store.person = plan.people[it] }
-    if (swapping) {
+    if (replacing) {
+        fun finish() { selected.clear(); replacing = false; swapping = false }
+        Replacement(store, selected, if (official) "Offisiell" else "Internt", ::finish) { target ->
+            store.save(Edit("reassign", id = uid(), official = official, recipient = target,
+                picks = selected.keys.toList()), ::finish)
+        }
+    } else if (swapping) {
         Text(if (selected.isEmpty()) {
             if (store.admin) "Velg vakter for to assistenter, eller bytt med Ledig" else "Trykk på egne vakter og en kollegas vakter"
         } else parties.joinToString(" ↔ ") { name -> "${name.ifEmpty { "Ledig" }}: ${selected.values.count { it.person.orEmpty() == name }}" })
@@ -278,8 +320,9 @@ private fun Week(store: Store, mine: Boolean, weeks: PagerState, official: Boole
         val count = plan.requests.count { it.status == PENDING && (store.admin || it.recipient == store.employee) }
         Row {
             if (!official || store.admin) Button(onClick = { swapping = true }) { Text("Bytt vakter") }
-            if (mine) TextButton(onClick = requests) { Text("Forespørsler ($count)") }
+            if (store.admin) TextButton(onClick = { swapping = true; replacing = true }) { Text("Erstatt assistent") }
         }
+        if (mine) TextButton(onClick = requests) { Text("Forespørsler ($count)") }
     }
     HorizontalPager(state = weeks, modifier = Modifier.fillMaxSize(), pageSpacing = 16.dp,
         verticalAlignment = Alignment.Top) { page ->
@@ -316,18 +359,10 @@ private fun Week(store: Store, mine: Boolean, weeks: PagerState, official: Boole
                         days.getValue(day).forEach { shift ->
                             if (!swapping) ShiftLine(shift, plan)
                             else {
-                                val pick = SwapPick(day, shift.id)
                                 val owner = shift.person.orEmpty()
                                 val enabled = (parties.size < 2 || owner in parties) &&
                                     (store.admin || (owner.isNotEmpty() && (owner == store.employee || owner in plan.swapPartners.orEmpty())))
-                                val chosen = pick in selected
-                                val accent = MaterialTheme.colorScheme.primary
-                                val highlight = if (chosen) Modifier.background(accent.copy(alpha = .12f))
-                                    .border(2.dp, accent) else Modifier
-                                ShiftLine(shift, plan, highlight.alpha(if (enabled) 1f else .45f)
-                                    .toggleable(value = chosen, enabled = enabled) {
-                                        if (it) selected[pick] = shift else selected.remove(pick)
-                                    })
+                                SelectableShift(day, shift, plan, selected, replacing || enabled)
                             }
                         }
                     }

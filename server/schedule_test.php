@@ -105,6 +105,23 @@ $command = (object)['kind' => 'swap', 'id' => $id, 'original' => 'Emil', 'recipi
 $invalid = clone $command;
 $invalid->picks[] = $pick(0, 1);
 rejected(422, fn() => employeeSwap($plan, $invalid, $emil, ['Sara']));
+$batch = (object)['kind' => 'reassign', 'id' => $id, 'recipient' => 'Liv',
+    'picks' => [$pick(0), $pick(2), $pick(2, 1), $pick(42)]];
+rejected(403, fn() => employeeSwap($plan, $batch, $emil, ['Liv']));
+foreach ([false, true] as $official) {
+    $direct = json_decode(json_encode($plan));
+    $batch->official = $official;
+    employeeSwap($direct, $batch, $admin, []);
+    reconcile($direct);
+    verify(array_column(working($direct, 2), 'person') === ['Liv', 'Liv']);
+    verify(working($direct, 42)[0]->person === 'Liv' && working($direct, 0)[1]->person === 'Noah');
+    verify(official($direct, 0)[0]->person === ($official ? 'Liv' : 'Emil'));
+    verify(working($direct, 84)[0]->person === 'Emil' && count($direct->requests) === 1);
+}
+$batch->recipient = '';
+$direct = json_decode(json_encode($plan));
+employeeSwap($direct, $batch, $admin, []);
+verify(!isset(working($direct, 0)[0]->person) && !isset(working($direct, 42)[0]->person));
 $vacancy = clone $command;
 $vacancy->recipient = '';
 $vacancy->picks = [$pick(2, 1), $pick(0)];

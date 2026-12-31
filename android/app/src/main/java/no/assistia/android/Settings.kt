@@ -116,27 +116,41 @@ private fun Draft(store: Store, initial: Rotation, close: () -> Unit) {
     var replaceAll by remember { mutableStateOf(false) }
     var delete by remember { mutableStateOf(false) }
     var shrink by remember { mutableStateOf(false) }
+    var replacing by remember { mutableStateOf(false) }
+    val selected = remember { mutableStateMapOf<SwapPick, Shift>() }
     val weeks = item.days.size / 7
     Panel("Utkast", close) {
         OutlinedTextField(item.name, { item = item.copy(name = it) }, label = { Text("Navn") })
         DateButton(item.start, "Start: ${label(item.start)}") { item = item.copy(start = it) }
         Row(verticalAlignment = Alignment.CenterVertically) {
-            OutlinedButton(enabled = weeks > 1, onClick = { shrink = true }) { Text("−") }
+            OutlinedButton(enabled = !replacing && weeks > 1, onClick = { shrink = true }) { Text("−") }
             Text(" $weeks uker ")
-            OutlinedButton(enabled = weeks < 52, onClick = {
+            OutlinedButton(enabled = !replacing && weeks < 52, onClick = {
                 item = item.copy(days = item.days + List(7) { emptyList<Shift>() })
             }) { Text("+") }
         }
         Choice("Uke ${week + 1}", (1..weeks).map { "Uke $it" }) { week = it }
+        if (replacing) {
+            fun finish() { replacing = false; selected.clear() }
+            Replacement(store, selected, "Utkast", ::finish) { target ->
+                item = item.copy(days = item.days.mapIndexed { day, shifts ->
+                    shifts.map { if (SwapPick(day, it.id) in selected) it.copy(person = target.ifEmpty { null }) else it }
+                })
+                finish()
+            }
+        } else TextButton(onClick = { replacing = true }) { Text("Erstatt assistent") }
         for (i in week * 7 until week * 7 + 7) {
-            Card(onClick = { slot = i }, modifier = Modifier.fillMaxWidth()) {
+            Card(onClick = { if (!replacing) slot = i }, modifier = Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(10.dp)) {
                     Text(label(i, "EEEE"), fontWeight = FontWeight.Bold)
                     if (item.days[i].isEmpty()) Text("Ingen vakter")
-                    item.days[i].forEach { ShiftLine(it, plan) }
+                    item.days[i].forEach {
+                        if (replacing) SelectableShift(i, it, plan, selected) else ShiftLine(it, plan)
+                    }
                 }
             }
         }
+        if (replacing) return@Panel
         Text("${item.days.flatten().count { it.person == null }} ledige vakter · ${item.days.count { it.isEmpty() }} tomme dager")
         Button(enabled = item.name.isNotBlank() && !store.busy, onClick = {
             store.save(Edit("draft", draft = item), close)

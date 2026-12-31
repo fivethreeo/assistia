@@ -63,7 +63,7 @@ nav { padding-bottom: .85rem; border-bottom: 1px solid var(--border); }
 .week { padding: 0; gap: 0; touch-action: pan-y pinch-zoom; overflow: hidden; }
 .swap-bar { position: sticky; top: 0; z-index: 1; padding: .65rem; }
 .day > .reserved { visibility: hidden; }
-.week button.shift {
+button.shift {
     font: inherit;
     text-align: start;
     color: inherit;
@@ -72,15 +72,15 @@ nav { padding-bottom: .85rem; border-bottom: 1px solid var(--border); }
     border: 0;
     border-radius: 0;
 }
-.week button.shift:disabled { cursor: not-allowed; }
-.week button.shift:enabled:hover { background: #e7f6f3; }
-.week button.shift[aria-pressed=true] { background: #d7f2ec; box-shadow: 0 0 0 2px var(--teal); }
+button.shift:disabled { cursor: not-allowed; }
+button.shift:enabled:hover { background: #e7f6f3; }
+button.shift[aria-pressed=true] { background: #d7f2ec; box-shadow: 0 0 0 2px var(--teal); }
 .day { padding: 1rem; gap: .85rem; grid-template-columns: 10rem 1fr auto; align-items: center; }
 .day:not(.stack) { display: grid; }
 .day + .day { border-top: 1px solid var(--border); }
 .today { background: #eaf7f4; box-shadow: inset .3rem 0 var(--teal); }
-.shift, .week button.shift { border-left: .25rem solid #e7a23c; padding-left: .75rem; }
-.night, .week button.shift.night { border-color: #646bc2; }
+.shift, button.shift { border-left: .25rem solid #e7a23c; padding-left: .75rem; }
+.night, button.shift.night { border-color: #646bc2; }
 .shift span { display: block; font-variant-numeric: tabular-nums; }
 .day .grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); }
 .overview {
@@ -104,6 +104,8 @@ dialog header { position: sticky; top: 0; background: white; padding-block: 1rem
 dialog header h2 { flex: 1; }
 dialog .box { border-radius: .7rem; background: #f6f9fa; }
 dialog footer { position: sticky; bottom: 0; background: white; padding-block: .6rem; }
+dialog footer[hidden] { display: none; }
+dialog .swap-bar { position: static; }
 body:has(dialog[open]) { overflow: hidden; }
 @media (max-width: 46rem) {
     .day { grid-template-columns: 1fr auto; }
