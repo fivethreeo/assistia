@@ -221,12 +221,25 @@ struct ShiftEditor: View {
     }
 
     private func timePicker(_ title: String, _ minutes: Binding<Int>) -> some View {
-        DatePicker(title, selection: Binding(
-            get: { Days.epoch.addingTimeInterval(Double(minutes.wrappedValue * 60)) },
-            set: {
-                let components = Days.calendar.dateComponents([.hour, .minute], from: $0)
-                minutes.wrappedValue = (components.hour ?? 0) * 60 + (components.minute ?? 0)
+        LabeledContent(title) {
+            HStack(spacing: 0) {
+                Picker("\(title) · time", selection: Binding(
+                    get: { minutes.wrappedValue / 60 },
+                    set: { minutes.wrappedValue = $0 * 60 + minutes.wrappedValue % 60 }
+                )) {
+                    ForEach(0..<24, id: \.self) { Text(String(format: "%02d", $0)) }
+                }
+                Text(":")
+                Picker("\(title) · minutt", selection: Binding(
+                    get: { minutes.wrappedValue % 60 },
+                    set: { minutes.wrappedValue = minutes.wrappedValue / 60 * 60 + $0 }
+                )) {
+                    ForEach(0..<60, id: \.self) { Text(String(format: "%02d", $0)) }
+                }
             }
-        ), displayedComponents: .hourAndMinute)
+            .pickerStyle(.menu)
+            .labelsHidden()
+            .monospacedDigit()
+        }
     }
 }

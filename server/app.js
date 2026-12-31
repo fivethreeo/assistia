@@ -293,11 +293,14 @@ function render() {
 }
 
 function timeField(title, minutes, update) {
-    const field = input('time', clock(minutes), value => {
-        if (value) update(field.valueAsNumber / 60000);
-    });
-    field.required = true;
-    return label(title, field);
+    // Native time inputs can display AM/PM even when the page language is Norwegian.
+    const options = count => Array.from({length: count}, (_, n) => [n, String(n).padStart(2, '0')]);
+    const changed = () => update(Number(hour.value) * 60 + Number(minute.value));
+    const hour = select(options(24), Math.floor(minutes / 60), changed);
+    const minute = select(options(60), minutes % 60, changed);
+    hour.setAttribute('aria-label', `${title} · time`);
+    minute.setAttribute('aria-label', `${title} · minutt`);
+    return el('div', 'stack tight', el('strong', '', title), el('div', 'clock', hour, ':', minute));
 }
 function validate(items) {
     if (items.some(s => s.start === s.end) || editor.querySelector(':invalid')) {
