@@ -62,12 +62,24 @@ button:disabled { opacity: .55; cursor: wait; }
 nav { padding-bottom: .85rem; border-bottom: 1px solid var(--border); }
 .week { padding: 0; gap: 0; touch-action: pan-y pinch-zoom; overflow: hidden; }
 .swap-bar { position: sticky; top: 0; z-index: 1; padding: .65rem; }
-.week button[aria-pressed]:disabled { cursor: not-allowed; }
+.day > .reserved { visibility: hidden; }
+.week button.shift {
+    font: inherit;
+    text-align: start;
+    color: inherit;
+    background: transparent;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+}
+.week button.shift:disabled { cursor: not-allowed; }
+.week button.shift:enabled:hover { background: #e7f6f3; }
+.week button.shift[aria-pressed=true] { background: #d7f2ec; box-shadow: 0 0 0 2px var(--teal); }
 .day { padding: 1rem; display: grid; gap: .85rem; grid-template-columns: 10rem 1fr auto; align-items: center; }
 .day + .day { border-top: 1px solid var(--border); }
 .today { background: #eaf7f4; box-shadow: inset .3rem 0 var(--teal); }
-.shift { border-left: .25rem solid #e7a23c; padding-left: .75rem; }
-.night { border-color: #646bc2; }
+.shift, .week button.shift { border-left: .25rem solid #e7a23c; padding-left: .75rem; }
+.night, .week button.shift.night { border-color: #646bc2; }
 .shift span { display: block; font-variant-numeric: tabular-nums; }
 .day .grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); }
 dialog { width: min(94vw, 48rem); max-height: 90dvh; padding-block-start: 0; }

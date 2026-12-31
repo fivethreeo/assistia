@@ -222,10 +222,14 @@ const slot = (r, day) => ((day - monday(r.start)) % r.days.length + r.days.lengt
 const template = day => active(day).days[slot(active(day), day)];
 const published = day => plan.exceptions[day] ?? template(day);
 const working = day => plan.internalDays[day] ?? published(day);
-function shifts(items) {
+function shifts(items, swapDay = null) {
     if (!items.length) return muted('Ingen vakter');
-    return grid(items.map(s => el('div', plan.types.find(t => t.code === s.code)?.night ? 'shift night' : 'shift',
-        el('strong', '', s.person || 'Ledig'), el('span', 'muted', `${s.code} · ${hours(s)}`))));
+    return grid(items.map(s => {
+        const card = swapDay === null ? el('div') : swapShift(swapDay, s);
+        card.className = plan.types.find(t => t.code === s.code)?.night ? 'shift night' : 'shift';
+        card.append(el('strong', '', s.person || 'Ledig'), el('span', 'muted', `${s.code} · ${hours(s)}`));
+        return card;
+    }));
 }
 async function exportPDF() {
     const data = await api('pdf', {week, official});
@@ -273,9 +277,9 @@ function schedule() {
         if (active(day) !== r) title.append(muted(active(day).name));
         const edit = session.admin || !official ? button(session.admin ? (official ? 'Rediger offisielt' : 'Rediger internt') : 'Foreslå',
             () => official ? editOfficial(day) : proposal(day)) : null;
-        const selectable = swapSelection && items.length;
+        if (swapSelection && edit) edit.classList.add('reserved');
         list.append(el('article', day === today() ? 'day today' : 'day', title,
-            selectable ? grid(items.map(shift => swapShift(day, shift))) : shifts(items), !swapSelection && edit));
+            shifts(items, swapSelection ? day : null), edit));
     }
     if (!list.childElementCount) list.append(el('p', 'day', person ? 'Ingen vakter denne uken.' : 'Velg medarbeider.'));
     let start;
@@ -508,7 +512,7 @@ function swapParties() {
 
 function swapShift(day, shift) {
     const key = `${day}:${shift.id}`, chosen = swapSelection.has(key), parties = swapParties();
-    const b = toggle(`${chosen ? '✓' : '○'} ${shift.person || 'Ledig'} · ${shift.code} ${hours(shift)}`, chosen, () => {
+    const b = toggle('', chosen, () => {
         if (chosen) swapSelection.delete(key);
         else swapSelection.set(key, {day, shift});
         render();

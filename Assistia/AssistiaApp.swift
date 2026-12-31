@@ -294,24 +294,15 @@ struct WeekView: View {
         }
     }
 
-    private func swapRow(_ day: Int, _ shift: Shift) -> some View {
+    private func swapTarget(_ day: Int, _ shift: Shift) -> SwapTarget {
         let pick = SwapPick(day: day, id: shift.id)
         let owner = shift.person ?? ""
         let available = store.admin || owner == store.shared?.employee || store.plan.swapPartners?.contains(owner) == true
         let enabled = (store.admin || !owner.isEmpty) && available && (parties.count < 2 || parties.contains(owner))
         let chosen = selected[pick] != nil
-        return Button {
+        return SwapTarget(enabled: enabled, chosen: chosen) {
             selected[pick] = chosen ? nil : shift
-        } label: {
-            HStack {
-                Image(systemName: chosen ? "checkmark.circle.fill" : "circle").foregroundStyle(.teal)
-                ShiftRow(shift: shift)
-            }.contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
-        .disabled(!enabled)
-        .opacity(enabled ? 1 : 0.45)
-        .listRowBackground(chosen ? Color.teal.opacity(0.15) : Color(uiColor: .secondarySystemGroupedBackground))
     }
 
     @ViewBuilder
@@ -322,9 +313,11 @@ struct WeekView: View {
                 store.person.isEmpty ? "Velg medarbeider" : "Ingen vakter denne uken",
                 systemImage: "calendar.badge.checkmark"
             )
-        } else if compact && !mine && !swapping && !typeSize.isAccessibilitySize {
+        } else if compact && !mine && !typeSize.isAccessibilitySize {
             List(days, id: \.self) { day in
-                if store.admin || !store.official {
+                if swapping {
+                    CompactDay(day: day, selection: { swapTarget(day, $0) })
+                } else if store.admin || !store.official {
                     Button { editing = day } label: {
                         CompactDay(day: day)
                     }.buttonStyle(.plain)
@@ -342,8 +335,7 @@ struct WeekView: View {
                             Text("Ingen vakter").foregroundStyle(.secondary)
                         }
                         ForEach(shifts) { shift in
-                            if swapping { swapRow(day, shift) }
-                            else { ShiftRow(shift: shift) }
+                            ShiftRow(shift: shift).modifier(swapping ? swapTarget(day, shift) : SwapTarget())
                         }
                     } header: {
                         HStack {
@@ -448,9 +440,35 @@ struct WeekView: View {
     }
 }
 
+struct SwapTarget: ViewModifier {
+    var enabled = false
+    var chosen = false
+    var toggle: (() -> Void)?
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if let toggle {
+            Button(action: toggle) {
+                content.contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .disabled(!enabled)
+            .opacity(enabled ? 1 : 0.45)
+            .background(chosen ? Color.teal.opacity(0.15) : .clear, in: RoundedRectangle(cornerRadius: 5))
+            .overlay {
+                if chosen { RoundedRectangle(cornerRadius: 5).stroke(Color.teal, lineWidth: 2).allowsHitTesting(false) }
+            }
+            .accessibilityAddTraits(chosen ? .isSelected : [])
+        } else {
+            content
+        }
+    }
+}
+
 struct CompactDay: View {
     @Environment(Store.self) private var store
     let day: Int
+    var selection: ((Shift) -> SwapTarget)?
 
     var body: some View {
         let today = day == Days.number(.now)
@@ -486,6 +504,7 @@ struct CompactDay: View {
                         Spacer(minLength: 0)
                         Text(shift.hours).font(.caption.monospacedDigit())
                     }
+                    .modifier(selection?(shift) ?? SwapTarget())
                 }
             }
             Spacer(minLength: 0)
@@ -493,7 +512,10 @@ struct CompactDay: View {
                 Image(systemName: "calendar.badge.clock").foregroundStyle(.teal)
                     .accessibilityLabel("Datoendring")
             }
-            if !store.official {
+            if selection != nil {
+                Image(systemName: "arrow.left.arrow.right").foregroundStyle(.teal)
+                    .accessibilityLabel("Bytt vakter")
+            } else if !store.official {
                 Image(systemName: "arrow.left.arrow.right").foregroundStyle(.secondary)
                     .accessibilityLabel(store.admin ? "Rediger internt" : "Foreslå endring")
             } else if store.admin {

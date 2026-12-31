@@ -9,7 +9,10 @@ import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -23,6 +26,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -186,9 +190,9 @@ fun DateButton(day: Int, title: String = label(day), select: (Int) -> Unit) {
 }
 
 @Composable
-fun ShiftLine(shift: Shift, plan: Plan) {
+fun ShiftLine(shift: Shift, plan: Plan, modifier: Modifier = Modifier) {
     val night = plan.types.firstOrNull { it.code == shift.code }?.night == true
-    Row(Modifier.fillMaxWidth().padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(modifier.fillMaxWidth().padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
         Text((if (night) "☾ " else "☀ ") + shift.code, Modifier.widthIn(min = 70.dp),
             color = if (night) Color(0xff424792) else Color(0xff8b5500))
         Text(shift.person ?: "Ledig", Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
@@ -316,12 +320,14 @@ private fun Week(store: Store, mine: Boolean, weeks: PagerState, official: Boole
                                 val owner = shift.person.orEmpty()
                                 val enabled = (parties.size < 2 || owner in parties) &&
                                     (store.admin || (owner.isNotEmpty() && (owner == store.employee || owner in plan.swapPartners.orEmpty())))
-                                Row(Modifier.fillMaxWidth().clickable(enabled = enabled) {
-                                    if (selected.remove(pick) == null) selected[pick] = shift
-                                }.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                                    Checkbox(pick in selected, null, enabled = enabled)
-                                    ShiftLine(shift, plan)
-                                }
+                                val chosen = pick in selected
+                                val accent = MaterialTheme.colorScheme.primary
+                                val highlight = if (chosen) Modifier.background(accent.copy(alpha = .12f))
+                                    .border(2.dp, accent) else Modifier
+                                ShiftLine(shift, plan, highlight.alpha(if (enabled) 1f else .45f)
+                                    .toggleable(value = chosen, enabled = enabled) {
+                                        if (it) selected[pick] = shift else selected.remove(pick)
+                                    })
                             }
                         }
                     }
