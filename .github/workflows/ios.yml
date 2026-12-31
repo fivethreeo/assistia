@@ -23,7 +23,10 @@ jobs:
       - name: Test on iPhone simulator
         run: |
           id=$(xcrun simctl list devices available -j | jq -er '[.devices[][] | select(.name | startswith("iPhone"))][0].udid')
-          xcodebuild -quiet -project Assistia.xcodeproj -scheme Assistia -destination "platform=iOS Simulator,id=$id" -derivedDataPath DerivedData test
+          xcodebuild -quiet -project Assistia.xcodeproj -scheme Assistia -destination "platform=iOS Simulator,id=$id" -derivedDataPath DerivedData -resultBundlePath Tests.xcresult test
+      - name: Report simulator failures
+        if: failure() && hashFiles('Tests.xcresult/Info.plist') != ''
+        run: xcrun xcresulttool get test-results summary --path Tests.xcresult
       - name: Build unsigned device app
         run: |
           xcodebuild -quiet -project Assistia.xcodeproj -scheme Assistia -configuration Release -destination 'generic/platform=iOS' -derivedDataPath DerivedData CODE_SIGNING_ALLOWED=NO build

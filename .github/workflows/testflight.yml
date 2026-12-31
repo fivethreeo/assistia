@@ -42,7 +42,10 @@ jobs:
           xcodegen generate
           id=$(xcrun simctl list devices available -j | jq -er '[.devices[][] | select(.name | startswith("iPhone"))][0].udid')
           xcodebuild -quiet -project Assistia.xcodeproj -scheme Assistia \
-            -destination "platform=iOS Simulator,id=$id" test
+            -destination "platform=iOS Simulator,id=$id" -resultBundlePath Tests.xcresult test
+      - name: Report simulator failures
+        if: failure() && hashFiles('Tests.xcresult/Info.plist') != ''
+        run: xcrun xcresulttool get test-results summary --path Tests.xcresult
       - name: Sign, archive and export
         env:
           TEAM: ${{ secrets.APPLE_TEAM_ID }}

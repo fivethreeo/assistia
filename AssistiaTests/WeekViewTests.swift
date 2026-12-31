@@ -12,13 +12,13 @@ final class WeekViewTests: XCTestCase {
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let window = UIWindow(windowScene: scene)
         defer { window.isHidden = true }
-        let controller = UIHostingController(rootView: WeekView(mine: false).environment(store))
+        let appeared = expectation(description: "Roster appeared after sign-in")
+        let roster = WeekView(mine: false).environment(store).onAppear { appeared.fulfill() }
+        let controller = UIHostingController(rootView: roster)
         window.rootViewController = controller
-        let start = ContinuousClock.now
         window.isHidden = false
         controller.view.layoutIfNeeded()
-        try await Task.sleep(for: .milliseconds(200))
-        XCTAssertLessThan(start.duration(to: .now), .seconds(5))
+        await fulfillment(of: [appeared], timeout: 5)
         XCTAssertEqual(store.week, initial)
         for target in [initial + 7, initial + 28, initial - 7000, 365_000 / 7 * 7] {
             store.week = target
