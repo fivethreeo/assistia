@@ -92,8 +92,8 @@ private fun Entry(store: Store, original: String?, type: ShiftType?, close: () -
                 }
                 night = !night
             }, { Text(if (night) "Natt" else "Dag") })
-            TimeButton("Fra", start) { start = it }
-            TimeButton("Til", end) { end = it }
+            TimeSlider("Fra", start) { start = it }
+            TimeSlider("Til", end) { end = it }
             Text(if (start == end) "Start og slutt må være ulike."
                 else "Tidene gjelder bare nye vakter. Slutt før start betyr neste dag.")
         } else {

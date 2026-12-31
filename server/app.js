@@ -293,14 +293,72 @@ function render() {
 }
 
 function timeField(title, minutes, update) {
-    // Native time inputs can display AM/PM even when the page language is Norwegian.
     const options = count => Array.from({length: count}, (_, n) => [n, String(n).padStart(2, '0')]);
-    const changed = () => update(Number(hour.value) * 60 + Number(minute.value));
+    const changed = () => set(Number(hour.value) * 60 + Number(minute.value));
     const hour = select(options(24), Math.floor(minutes / 60), changed);
     const minute = select(options(60), minutes % 60, changed);
     hour.setAttribute('aria-label', `${title} · time`);
     minute.setAttribute('aria-label', `${title} · minutt`);
-    return el('div', 'stack tight', el('strong', '', title), el('div', 'clock', hour, ':', minute));
+    const exact = el('div', 'clock', hour, ':', minute);
+    exact.hidden = true;
+    const expand = button('Nøyaktig', () => {
+        exact.hidden = !exact.hidden;
+        expand.setAttribute('aria-expanded', String(!exact.hidden));
+        expand.textContent = exact.hidden ? 'Nøyaktig' : 'Skjul';
+    });
+    expand.setAttribute('aria-expanded', 'false');
+    const output = el('strong', '', `${title} · ${clock(minutes)}`);
+    const slider = input('range');
+    slider.max = 1425;
+    slider.step = 15;
+    slider.value = minutes;
+    slider.setAttribute('aria-label', title);
+    slider.setAttribute('aria-valuetext', clock(minutes));
+    slider.oninput = () => set(slider.valueAsNumber);
+    function set(value) {
+        minutes = value;
+        output.textContent = `${title} · ${clock(value)}`;
+        slider.value = value;
+        slider.setAttribute('aria-valuetext', clock(value));
+        hour.value = Math.floor(value / 60);
+        minute.value = value % 60;
+        dirty = true;
+        update(value);
+    }
+    const track = el('div', 'time-track', slider);
+    let drag;
+    track.onpointerdown = event => {
+        if (!event.isPrimary || event.button !== 0) return;
+        track.setPointerCapture(event.pointerId);
+        drag = {id: event.pointerId, x: event.clientX, moving: false};
+        slider.focus({preventScroll: true});
+    };
+    track.onpointermove = event => {
+        if (drag?.id !== event.pointerId) return;
+        const dx = event.clientX - drag.x;
+        if (!drag.moving && Math.abs(dx) >= 5) {
+            drag.moving = true;
+            drag.start = event.timeStamp;
+        }
+        const ticks = Math.trunc(dx / 10);
+        if (!ticks) return;
+        const elapsed = event.timeStamp - drag.start;
+        const step = elapsed < 800 ? 15 : elapsed < 1800 ? 30 : 60;
+        drag.x += ticks * 10;
+        set(Math.max(0, Math.min(1425, Math.round(minutes / 15) * 15 + ticks * step)));
+    };
+    track.onpointerup = event => {
+        if (drag?.id !== event.pointerId) return;
+        if (!drag.moving) {
+            const rect = slider.getBoundingClientRect();
+            const position = (event.clientX - rect.left - 8) / (rect.width - 16);
+            set(Math.max(0, Math.min(1425, Math.round(position * 1425 / 60) * 60)));
+        }
+        drag = null;
+    };
+    track.onlostpointercapture = () => { drag = null; };
+    return el('div', 'stack tight', spread(output, expand), track,
+        el('div', 'cluster spread muted', ...['00', '06', '12', '18', '24'].map(t => el('span', '', t))), exact);
 }
 function validate(items) {
     if (items.some(s => s.start === s.end) || editor.querySelector(':invalid')) {

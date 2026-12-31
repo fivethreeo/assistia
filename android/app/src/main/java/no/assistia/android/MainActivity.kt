@@ -1,7 +1,6 @@
 package no.assistia.android
 
 import android.app.DatePickerDialog
-import android.app.TimePickerDialog
 import android.content.Intent
 import android.os.Bundle
 import androidx.fragment.app.FragmentActivity
@@ -331,14 +330,6 @@ fun ShiftList(plan: Plan, shifts: List<Shift>, scope: String = "Utkast · ikke p
 }
 
 @Composable
-fun TimeButton(title: String, time: Int, select: (Int) -> Unit) {
-    val context = LocalContext.current
-    OutlinedButton(onClick = {
-        TimePickerDialog(context, { _, h, m -> select(h * 60 + m) }, time / 60, time % 60, true).show()
-    }) { Text("$title ${clock(time)}") }
-}
-
-@Composable
 private fun ShiftEditor(plan: Plan, initial: Shift, existing: Boolean, scope: String, close: () -> Unit, apply: (List<Shift>) -> Unit) {
     var shift by remember { mutableStateOf(initial) }
     var split by remember { mutableStateOf(false) }
@@ -357,17 +348,15 @@ private fun ShiftEditor(plan: Plan, initial: Shift, existing: Boolean, scope: St
         if (!split) Choice(shift.person ?: "Ledig", listOf("Ledig") + plan.people) {
             shift = shift.copy(person = plan.people.getOrNull(it - 1))
         }
-        Row {
-            TimeButton("Fra", shift.start) { shift = shift.copy(start = it) }
-            TimeButton("Til", shift.end) { shift = shift.copy(end = it) }
-        }
+        TimeSlider("Fra", shift.start) { shift = shift.copy(start = it) }
+        TimeSlider("Til", shift.end) { shift = shift.copy(end = it) }
         FilterChip(shift.nextDay, { shift = shift.copy(nextDay = !shift.nextDay) }, { Text("Starter neste dag") })
         FilterChip(split, {
             if (!split) { first = shift.person; second = null }
             split = !split
         }, { Text("Del vakt") })
         if (split) {
-            TimeButton("Bytte", cut) { cut = it }
+            TimeSlider("Bytte", cut) { cut = it }
             Choice("Første del · ${first ?: "Ledig"}", listOf("Ledig") + plan.people) { first = plan.people.getOrNull(it - 1) }
             Choice("Andre del · ${second ?: "Ledig"}", listOf("Ledig") + plan.people) { second = plan.people.getOrNull(it - 1) }
         }

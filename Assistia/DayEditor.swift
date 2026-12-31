@@ -219,33 +219,117 @@ struct ShiftEditor: View {
             ForEach(store.plan.people, id: \.self) { Text($0).tag(Optional($0)) }
         }
     }
-
 }
 
 struct ShiftTimePicker: View {
     let title: String
     let minutes: Binding<Int>
+    @State private var exact = false
 
     var body: some View {
-        LabeledContent(title) {
-            HStack(spacing: 0) {
-                Picker("\(title) · time", selection: Binding(
-                    get: { minutes.wrappedValue / 60 },
-                    set: { minutes.wrappedValue = $0 * 60 + minutes.wrappedValue % 60 }
-                )) {
-                    ForEach(0..<24, id: \.self) { Text(String(format: "%02d", $0)) }
-                }
-                Text(":")
-                Picker("\(title) · minutt", selection: Binding(
-                    get: { minutes.wrappedValue % 60 },
-                    set: { minutes.wrappedValue = minutes.wrappedValue / 60 * 60 + $0 }
-                )) {
-                    ForEach(0..<60, id: \.self) { Text(String(format: "%02d", $0)) }
-                }
+        VStack(spacing: 0) {
+            HStack {
+                Text("\(title) · \(Shift.clock(minutes.wrappedValue))").bold().monospacedDigit()
+                Spacer()
+                Button(exact ? "Skjul" : "Nøyaktig") { exact.toggle() }
+                    .buttonStyle(.borderless)
+                    .frame(minHeight: 44)
             }
-            .pickerStyle(.menu)
-            .labelsHidden()
-            .monospacedDigit()
+            TimeTrack(minutes: minutes)
+                .frame(maxWidth: .infinity, minHeight: 44, maxHeight: 44)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(title)
+                .accessibilityValue(Shift.clock(minutes.wrappedValue))
+                .accessibilityAdjustableAction { direction in
+                    minutes.wrappedValue = TimeScale.moved(minutes.wrappedValue, ticks: direction == .increment ? 1 : -1, elapsed: 0)
+                }
+            HStack {
+                Text("00"); Spacer(); Text("06"); Spacer(); Text("12"); Spacer(); Text("18"); Spacer(); Text("24")
+            }.foregroundStyle(.secondary).monospacedDigit().accessibilityHidden(true)
+            if exact { exactPicker }
+        }
+    }
+
+    private var exactPicker: some View {
+        HStack(spacing: 0) {
+            Picker("\(title) · time", selection: Binding(
+                get: { minutes.wrappedValue / 60 },
+                set: { minutes.wrappedValue = $0 * 60 + minutes.wrappedValue % 60 }
+            )) {
+                ForEach(0..<24, id: \.self) { Text(String(format: "%02d", $0)) }
+            }
+            Text(":")
+            Picker("\(title) · minutt", selection: Binding(
+                get: { minutes.wrappedValue % 60 },
+                set: { minutes.wrappedValue = minutes.wrappedValue / 60 * 60 + $0 }
+            )) {
+                ForEach(0..<60, id: \.self) { Text(String(format: "%02d", $0)) }
+            }
+        }
+        .pickerStyle(.menu)
+        .labelsHidden()
+        .monospacedDigit()
+    }
+}
+
+private struct TimeTrack: UIViewRepresentable {
+    let minutes: Binding<Int>
+
+    func makeCoordinator() -> Coordinator { Coordinator(minutes) }
+
+    func makeUIView(context: Context) -> UIView {
+        let view = UIView()
+        let slider = context.coordinator.slider
+        slider.maximumValue = Float(TimeScale.last)
+        slider.isUserInteractionEnabled = false
+        slider.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        slider.frame = view.bounds
+        view.addSubview(slider)
+        let pan = UIPanGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.pan(_:)))
+        pan.delegate = context.coordinator
+        pan.maximumNumberOfTouches = 1
+        view.addGestureRecognizer(pan)
+        let tap = UITapGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.tap(_:)))
+        tap.require(toFail: pan)
+        view.addGestureRecognizer(tap)
+        return view
+    }
+
+    func updateUIView(_ view: UIView, context: Context) {
+        context.coordinator.minutes = minutes
+        context.coordinator.slider.value = Float(minutes.wrappedValue)
+    }
+
+    @MainActor final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+        let slider = UISlider()
+        var minutes: Binding<Int>
+        private var started = 0.0
+        private var consumed: CGFloat = 0
+
+        init(_ minutes: Binding<Int>) { self.minutes = minutes }
+
+        func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+            guard let pan = gestureRecognizer as? UIPanGestureRecognizer else { return true }
+            let velocity = pan.velocity(in: slider)
+            return abs(velocity.x) > abs(velocity.y)
+        }
+
+        @objc func tap(_ gesture: UITapGestureRecognizer) {
+            let inset = slider.currentThumbImage?.size.width ?? 30
+            let width = max(1, slider.bounds.width - inset)
+            minutes.wrappedValue = TimeScale.tapped(Double((gesture.location(in: slider).x - inset / 2) / width))
+        }
+
+        @objc func pan(_ gesture: UIPanGestureRecognizer) {
+            if gesture.state == .began {
+                started = CACurrentMediaTime()
+                consumed = 0
+            }
+            guard gesture.state == .began || gesture.state == .changed else { return }
+            let ticks = Int((gesture.translation(in: slider).x - consumed) / 10)
+            guard ticks != 0 else { return }
+            consumed += CGFloat(ticks * 10)
+            minutes.wrappedValue = TimeScale.moved(minutes.wrappedValue, ticks: ticks, elapsed: CACurrentMediaTime() - started)
         }
     }
 }

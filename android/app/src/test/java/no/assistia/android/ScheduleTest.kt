@@ -6,6 +6,14 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ScheduleTest {
+    @Test fun dragStepsDependOnElapsedTimeAndStopAtDayEdges() {
+        assertEquals(615, dragTime(600, 1, 100))
+        assertEquals(645, dragTime(615, 1, 800))
+        assertEquals(585, dragTime(645, -1, 1800))
+        assertEquals(1425, dragTime(1395, 2, 2000))
+        assertEquals(0, dragTime(15, -3, 100))
+    }
+
     private val gson = Gson()
     private val plan = gson.fromJson(File("../../server/seed.json").readText(), Plan::class.java)
 

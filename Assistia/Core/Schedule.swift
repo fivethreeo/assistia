@@ -33,6 +33,19 @@ enum Days {
     }
 }
 
+enum TimeScale {
+    static let last = 23 * 60 + 45
+
+    static func tapped(_ fraction: Double) -> Int {
+        min(last, max(0, Int((fraction * Double(last) / 60).rounded()) * 60))
+    }
+
+    static func moved(_ minutes: Int, ticks: Int, elapsed: Double) -> Int {
+        let step = elapsed < 0.8 ? 15 : elapsed < 1.8 ? 30 : 60
+        return min(last, max(0, (minutes + 7) / 15 * 15 + ticks * step))
+    }
+}
+
 struct ShiftType: Codable, Equatable, Identifiable {
     var code: String
     var name: String
