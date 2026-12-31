@@ -95,8 +95,20 @@ function closeEditor() {
     dialog.close();
     editor.replaceChildren();
 }
-function dismiss() {
-    if (!busy && (!dirty || confirm('Forkaste endringene?'))) closeEditor();
+const decision = $('#decision');
+function ask(question, action, style = 'primary', details = []) {
+    $('#question').textContent = question;
+    $('#details').replaceChildren(...details.map(muted));
+    $('#accept').textContent = action;
+    $('#accept').className = style;
+    decision.returnValue = '';
+    return new Promise(resolve => {
+        decision.onclose = () => resolve(decision.returnValue === 'accept');
+        decision.showModal();
+    });
+}
+async function dismiss() {
+    if (!busy && (!dirty || await ask('Forkaste endringene?', 'Forkast', 'danger'))) closeEditor();
 }
 $('#close').onclick = dismiss;
 dialog.oncancel = event => { event.preventDefault(); dismiss(); };
@@ -164,19 +176,19 @@ function signOut() {
     render();
 }
 async function poll() {
-    if (!session || busy || polling || dialog.open || document.hidden) return;
+    if (!session || busy || polling || dialog.open || decision.open || document.hidden) return;
     const previous = session;
     polling = true;
     try {
         const result = await api('changes');
-        if (session !== previous || busy || dialog.open) return;
+        if (session !== previous || busy || dialog.open || decision.open) return;
         if (!result.unchanged) apply(result);
         if ($('#status').dataset.offline) {
             $('#status').textContent = '';
             delete $('#status').dataset.offline;
         }
     } catch (error) {
-        if (session !== previous || busy || dialog.open) return;
+        if (session !== previous || busy || dialog.open || decision.open) return;
         if (error.status === 401) signOut();
         $('#status').dataset.offline = 'true';
         fail(session ? 'Synkronisering satt på pause. Prøver igjen …' : error.message);
@@ -272,7 +284,7 @@ function schedule() {
     const view = stack(
         !swapSelection && spread(row(toggle('Arbeidsplan', !official, () => { official = false; render(); }),
             toggle('Offisiell', official, () => { official = true; render(); })),
-            mine ? label('Vis vakter for', select([['', 'Velg medarbeider'], ...plan.people], person, value => { person = value; render(); }))
+            mine ? el('label', 'cluster', 'Vis vakter for', select([['', 'Velg medarbeider'], ...plan.people], person, value => { person = value; render(); }))
                 : button('Eksporter PDF · 6 uker', exportPDF)),
         periodControls(week, sixWeeks, changePeriod, stepPeriod, navigate),
         el('div', 'stack tight', el('h1', '', `${format(week, {day: 'numeric', month: 'short'})} – ${format(week + (sixWeeks ? 41 : 6))}`),
@@ -486,18 +498,18 @@ function editOfficial(day, repeating = false) {
     const items = structuredClone(repeating ? template(day) : published(day));
     const scope = repeating ? `Fast turnus · ${r.name}, uke ${Math.floor(slot(r, day) / 7) + 1}, hver ${weekday(day)}`
         : `Kun denne datoen · ${format(day)}`;
-    const switchScope = button(repeating ? 'Bytt til kun denne datoen' : 'Rediger fast turnus', () => {
-        if (dirty && !confirm('Forkaste endringene og bytte omfang?')) return;
+    const switchScope = button(repeating ? 'Bytt til kun denne datoen' : 'Rediger fast turnus', async () => {
+        if (dirty && !await ask('Forkaste endringene og bytte omfang?', 'Forkast og bytt', 'danger')) return;
         dirty = false;
         editOfficial(day, !repeating);
     });
-    const actions = el('footer', 'cluster', button(repeating ? 'Lagre fast turnus' : 'Lagre offisielt', () => {
+    const actions = el('footer', 'cluster', button(repeating ? 'Lagre fast turnus' : 'Lagre offisielt', async () => {
         validate(items);
-        if (repeating && !confirm(`Endre ${scope}? Datoendringer beholdes.`)) return;
+        if (repeating && !await ask(`Endre ${scope}? Datoendringer beholdes.`, 'Lagre fast turnus')) return;
         return change({kind: repeating ? 'template' : 'date', day, shifts: items});
     }, 'primary'));
-    if (!repeating && plan.exceptions[day]) actions.append(button('Gjenopprett fast turnus', () => {
-        if (confirm('Fjerne den offisielle datoendringen?')) return change({kind: 'reset', day});
+    if (!repeating && plan.exceptions[day]) actions.append(button('Gjenopprett fast turnus', async () => {
+        if (await ask('Fjerne den offisielle datoendringen?', 'Gjenopprett', 'danger')) return change({kind: 'reset', day});
     }, 'danger'));
     openEditor('Offisiell turnus', el('p', 'scope official', scope), row(switchScope), shiftEditor(items), actions);
 }
@@ -517,7 +529,7 @@ function proposal(day, request = null) {
                 draw();
             }));
             if (direct && plan.internalDays[key]) actions.append(button('Tilbakestill til offisiell', async () => {
-                if (!confirm(`Tilbakestill kun ${format(key)} til offisiell turnus? Andre datoer beholdes.`)) return;
+                if (!await ask(`Tilbakestill kun ${format(key)} til offisiell turnus? Andre datoer beholdes.`, 'Tilbakestill', 'danger')) return;
                 const result = await api('change', {change: {kind: 'resetInternal', id: uid(), day: key}});
                 apply(result);
                 days[key] = structuredClone(working(key));
@@ -573,16 +585,16 @@ function replacementBar(selection, cancel, apply, draft = false) {
     const target = select([['-', 'Velg assistent'], ['', 'Ledig'], ...plan.people], '-', () => {
         replace.disabled = target.selectedIndex === 0 || !items.some(({shift}) => (shift.person ?? '') !== target.value);
     });
-    const replace = button(draft ? 'Endre i utkast' : official ? 'Erstatt offisielt' : 'Erstatt internt', () => {
+    const replace = button(draft ? 'Endre i utkast' : official ? 'Erstatt offisielt' : 'Erstatt internt', async () => {
         const lines = items.map(({day, shift}) =>
             `${draft ? `Uke ${Math.floor(day / 7) + 1} ${weekday(day)}` : format(day)} · ${shift.code} ${hours(shift)} · ${shift.person || 'Ledig'}`);
-        if (confirm(`${replace.textContent}: ${items.length} vakter → ${target.value || 'Ledig'}?\n\n${lines.join('\n')}`)) {
+        if (await ask(`${items.length} vakter → ${target.value || 'Ledig'}?`, replace.textContent, 'primary', lines)) {
             return apply(target.value);
         }
     }, 'primary');
     replace.disabled = true;
     return el('div', 'swap-bar box cluster spread', items.length ? `${items.length} valgt` : 'Trykk på vaktene du vil endre',
-        row(label('Erstatt med', target), replace, button('Avbryt', cancel)));
+        row(el('label', 'cluster', 'Erstatt med', target), replace, button('Avbryt', cancel)));
 }
 
 function swapShift(day, shift) {
@@ -636,11 +648,12 @@ function requests() {
                     button('Avslå', () => answer(false), 'danger')));
             }
             if (session.admin && waiting) {
-                function decide(approve, official = false) {
+                async function decide(approve, official = false) {
                     const text = !approve ? 'Avslå forslaget?' : official
                         ? 'Endre offisiell turnus for de foreslåtte vaktene på alle viste datoer?'
                         : 'Godkjenn alle viste datoer kun i arbeidsplanen?';
-                    if (confirm(text)) return change({kind: 'decision', id: r.id, approve, official});
+                    const action = !approve ? 'Avslå' : official ? 'Godkjenn offisielt' : 'Godkjenn internt';
+                    if (await ask(text, action, approve ? 'primary' : 'danger')) return change({kind: 'decision', id: r.id, approve, official});
                 }
                 card.append(row(!r.recipient && button('Rediger forslag', () => proposal(keys[0], r)),
                     button('Godkjenn kun internt', () => decide(true), 'internal'),
@@ -662,8 +675,8 @@ function rotations() {
             Object.assign(draft, {id: uid(), name: r.name + ' – kopi', start: today()});
             editDraft(draft, false);
         }));
-        if (r !== plan.base) actions.append(button('Tilbake til utkast', () => {
-            if (confirm(`Trekk tilbake ${r.name} fra ${format(r.start)}? Dette endrer offisiell turnus.`)) {
+        if (r !== plan.base) actions.append(button('Tilbake til utkast', async () => {
+            if (await ask(`Trekk tilbake ${r.name} fra ${format(r.start)}? Dette endrer offisiell turnus.`, 'Trekk tilbake', 'danger')) {
                 return change({kind: 'withdraw', id: r.id});
             }
         }));
@@ -711,8 +724,8 @@ function editDraft(draft, existing) {
             dirty = true;
             jump(monday(draft.start) + weeks * 7);
         }));
-        if (!selection && weeks > 1) controls.append(button('Fjern siste uke', () => {
-            if (!confirm(`Slett uke ${weeks} fra utkastet?`)) return;
+        if (!selection && weeks > 1) controls.append(button('Fjern siste uke', async () => {
+            if (!await ask(`Slett uke ${weeks} fra utkastet?`, 'Slett uke', 'danger')) return;
             draft.days.splice(-7);
             dirty = true;
             jump(monday(draft.start) + Math.min(index, weeks - 2) * 7);
@@ -764,16 +777,16 @@ function editDraft(draft, existing) {
             check('Erstatt hele grunnturnusen og alle planlagte bytter', false, value => { all = value; }),
             check('Behold offisielle datoendringer', true, value => { keep = value; }),
             muted('Uten erstatning starter turnusen på valgt dato og gjelder frem til neste planlagte bytte.'),
-            row(button('Tilbake', () => editDraft(draft, existing)), button('Publiser offisielt', () => {
-                if (confirm(all ? 'Erstatt alle publiserte turnuser?' : `Endre turnusen fra ${format(draft.start)}?`)) {
+            row(button('Tilbake', () => editDraft(draft, existing)), button('Publiser offisielt', async () => {
+                if (await ask(all ? 'Erstatt alle publiserte turnuser?' : `Endre turnusen fra ${format(draft.start)}?`, 'Publiser offisielt')) {
                     return change({kind: 'publish', draft, all, keep});
                 }
             }, 'primary')));
     }
     const actions = el('footer', 'cluster', button('Lagre utkast', () => saveDraft(false), 'primary'),
         button('Publiser …', () => saveDraft(true)));
-    if (existing) actions.append(button('Slett utkast', () => {
-        if (confirm('Slette utkastet?')) return change({kind: 'removeDraft', id: draft.id});
+    if (existing) actions.append(button('Slett utkast', async () => {
+        if (await ask('Slette utkastet?', 'Slett utkast', 'danger')) return change({kind: 'removeDraft', id: draft.id});
     }, 'danger'));
     draw();
     openEditor('Utkast · ikke publisert', grid(label('Navn', name), label('Startdato', start)), calendar, actions);
@@ -842,8 +855,8 @@ function entry(kind, original = null) {
         return change({kind, original, name: name.value.trim(), code: code.value.trim().toUpperCase(), night, color,
             ...(!isPerson && times), delete: false});
     }, 'primary'));
-    if (original) actions.append(button('Slett', () => {
-        if (confirm(isPerson ? `Slette ${original} og kontoen? Alle vaktene blir ledige.` : `Slette vakttypen ${original}?`)) {
+    if (original) actions.append(button('Slett', async () => {
+        if (await ask(isPerson ? `Slette ${original} og kontoen? Alle vaktene blir ledige.` : `Slette vakttypen ${original}?`, 'Slett', 'danger')) {
             return change({kind, original, delete: true});
         }
     }, 'danger'));

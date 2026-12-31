@@ -13,5 +13,15 @@
     <div id="error" role="alert"></div>
     <div id="editor" class="stack"></div>
   </dialog>
+  <dialog id="decision" aria-labelledby="question">
+    <form method="dialog" class="stack">
+      <header><h2 id="question"></h2></header>
+      <div id="details" class="stack tight"></div>
+      <footer class="cluster">
+        <button value="cancel" autofocus>Avbryt</button>
+        <button id="accept" value="accept"></button>
+      </footer>
+    </form>
+  </dialog>
 </body>
 </html>
