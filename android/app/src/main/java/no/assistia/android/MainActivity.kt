@@ -376,6 +376,7 @@ private fun Proposal(store: Store, first: Int, request: Change? = null, close: (
     val author = request?.author ?: store.employee.orEmpty()
     var note by remember { mutableStateOf(request?.note.orEmpty()) }
     var changes by remember { mutableStateOf(request?.after ?: mapOf(first to plan.working(first))) }
+    var resetDay by remember { mutableStateOf<Int?>(null) }
     val scope = if (direct) "Kun intern arbeidsplan" else "Forslag · ikke godkjent"
     Panel(if (request != null) "Rediger forslag" else scope, close) {
         Text(if (direct) "Lagres direkte i arbeidsplanen og historikken. Offisiell turnus endres ikke."
@@ -388,6 +389,9 @@ private fun Proposal(store: Store, first: Int, request: Change? = null, close: (
                 if (shifts != plan.working(day)) {
                     TextButton(onClick = { changes = changes + (day to plan.working(day)) }) { Text("Angre denne dagen") }
                 }
+                if (direct && day in plan.internalDays) {
+                    TextButton(onClick = { resetDay = day }) { Text("Tilbakestill til offisiell") }
+                }
             }
         }
         DateButton(first + 1, "+ Legg til dato") { if (it !in changes) changes = changes + (it to plan.working(it)) }
@@ -396,6 +400,19 @@ private fun Proposal(store: Store, first: Int, request: Change? = null, close: (
             store.propose(Change(id = request?.id ?: uid(), author = author, note = note,
                 before = emptyMap(), after = after), request != null, close)
         }) { Text(if (direct) "Lagre internt" else if (request != null) "Lagre forslag" else "Send til godkjenning") }
+        resetDay?.let { day ->
+            AlertDialog(onDismissRequest = { resetDay = null }, title = { Text("Tilbakestill til offisiell turnus?") },
+                text = { Text("Kun ${label(day)}. Andre datoer beholdes.") },
+                confirmButton = {
+                    Button(enabled = !store.busy, onClick = {
+                        resetDay = null
+                        store.save(Edit("resetInternal", id = uid(), day = day)) {
+                            changes = changes + (day to store.plan.working(day))
+                            if (changes.size == 1 && note.isEmpty()) close()
+                        }
+                    }) { Text("Tilbakestill") }
+                }, dismissButton = { TextButton(onClick = { resetDay = null }) { Text("Avbryt") } })
+        }
     }
 }
 

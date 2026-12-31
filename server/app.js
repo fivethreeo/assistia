@@ -336,16 +336,11 @@ function timeField(title, minutes, update) {
     track.onpointermove = event => {
         if (drag?.id !== event.pointerId) return;
         const dx = event.clientX - drag.x;
-        if (!drag.moving && Math.abs(dx) >= 5) {
-            drag.moving = true;
-            drag.start = event.timeStamp;
-        }
+        if (Math.abs(dx) >= 5) drag.moving = true;
         const ticks = Math.trunc(dx / 10);
         if (!ticks) return;
-        const elapsed = event.timeStamp - drag.start;
-        const step = elapsed < 800 ? 15 : elapsed < 1800 ? 30 : 60;
         drag.x += ticks * 10;
-        set(Math.max(0, Math.min(1425, Math.round(minutes / 15) * 15 + ticks * step)));
+        set(Math.max(0, Math.min(1425, (Math.round(minutes / 15) + ticks) * 15)));
     };
     track.onpointerup = event => {
         if (drag?.id !== event.pointerId) return;
@@ -454,11 +449,20 @@ function proposal(day, request = null) {
     function draw() {
         list.replaceChildren();
         for (const key of Object.keys(days).map(Number).sort((a, b) => a - b)) {
-            list.append(spread(heading(format(key)), button('Fjern dato', () => {
+            const actions = row(button('Fjern dato', () => {
                 delete days[key];
                 dirty = true;
                 draw();
-            })), shiftEditor(days[key]));
+            }));
+            if (direct && plan.internalDays[key]) actions.append(button('Tilbakestill til offisiell', async () => {
+                if (!confirm(`Tilbakestill kun ${format(key)} til offisiell turnus? Andre datoer beholdes.`)) return;
+                const result = await api('change', {change: {kind: 'resetInternal', id: uid(), day: key}});
+                apply(result);
+                days[key] = structuredClone(working(key));
+                if (Object.keys(days).length === 1 && !note.value) closeEditor();
+                else draw();
+            }, 'danger'));
+            list.append(spread(heading(format(key)), actions), shiftEditor(days[key]));
         }
     }
     draw();

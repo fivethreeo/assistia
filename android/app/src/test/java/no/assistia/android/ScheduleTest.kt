@@ -6,12 +6,12 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ScheduleTest {
-    @Test fun dragStepsDependOnElapsedTimeAndStopAtDayEdges() {
-        assertEquals(615, dragTime(600, 1, 100))
-        assertEquals(645, dragTime(615, 1, 800))
-        assertEquals(585, dragTime(645, -1, 1800))
-        assertEquals(1425, dragTime(1395, 2, 2000))
-        assertEquals(0, dragTime(15, -3, 100))
+    @Test fun dragStepsStayAtQuarterHoursAndStopAtDayEdges() {
+        assertEquals(615, dragTime(600, 1))
+        assertEquals(630, dragTime(615, 1))
+        assertEquals(630, dragTime(645, -1))
+        assertEquals(1425, dragTime(1395, 4))
+        assertEquals(0, dragTime(15, -3))
     }
 
     private val gson = Gson()

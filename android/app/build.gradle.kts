@@ -11,7 +11,7 @@ android {
         applicationId = "no.assistia.android"
         minSdk = 26
         targetSdk = 36
-        versionCode = 11
+        versionCode = 12
         versionName = "1.0.0"
     }
     compileOptions {

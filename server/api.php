@@ -200,7 +200,7 @@ try {
         if ($action === 'change') {
             $previousPeople = $plan->people;
             check(is_object($input->change ?? null));
-            applyChange($plan, $input->change);
+            applyChange($plan, $input->change, $account->login);
         } else {
             proposal($input, $plan, $account);
         }

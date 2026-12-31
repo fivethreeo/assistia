@@ -61,9 +61,10 @@ function mergeShifts(array $current, array $before, array $after): ?array {
     return array_values($result);
 }
 
-function mergeRequest(object $plan, object $request, bool $official = false): ?array {
+function mergeRequest(object $plan, object $request, bool $official = false, array $reset = [], int $index = 0): ?array {
     $merged = [];
     foreach ($request->before as $day => $before) {
+        if (($reset[$day] ?? -1) >= $index) continue;
         $current = $official ? official($plan, (int)$day) : working($plan, (int)$day);
         $shifts = mergeShifts($current, $before, $request->after->{$day});
         if ($shifts === null) {
@@ -79,11 +80,15 @@ function mergeRequest(object $plan, object $request, bool $official = false): ?a
 }
 
 function reconcile(object $plan): void {
-    // Replay approvals in order; never apply just one half of a multi-day swap.
+    // A reset detaches just that date from older approvals, retaining the original history.
+    $reset = [];
+    foreach ($plan->requests as $index => $request) {
+        if (isset($request->resetDay)) $reset[$request->resetDay] = $index;
+    }
     $plan->internalDays = new stdClass();
-    foreach ($plan->requests as $request) {
+    foreach ($plan->requests as $index => $request) {
         if ($request->status !== 'Godkjent' || ($request->official ?? false)) continue;
-        $merged = mergeRequest($plan, $request);
+        $merged = mergeRequest($plan, $request, false, $reset, $index);
         if ($merged === null) {
             $request->status = 'Utgått';
             continue;
@@ -200,10 +205,18 @@ function editEntry(object $plan, object $change): void {
     }
 }
 
-function applyChange(object $plan, object $change): void {
+function applyChange(object $plan, object $change, ?string $admin = null): void {
     $id = $change->id ?? '';
     $day = $change->day ?? null;
     switch ($change->kind ?? '') {
+    case 'resetInternal':
+        check($admin !== null && validDay($day) && isset($plan->internalDays->{$day})
+            && is_string($id) && preg_match('/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/iD', $id)
+            && !in_array($id, array_column($plan->requests, 'id'), true));
+        $plan->requests[] = (object)['id' => $id, 'author' => $admin, 'direct' => true,
+            'resetDay' => $day, 'status' => 'Godkjent', 'note' => 'Tilbakestilt til offisiell turnus',
+            'before' => (object)[$day => working($plan, $day)], 'after' => (object)[$day => official($plan, $day)]];
+        break;
     case 'date':
     case 'template':
     case 'reset':

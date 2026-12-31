@@ -241,7 +241,7 @@ struct ShiftTimePicker: View {
                 .accessibilityLabel(title)
                 .accessibilityValue(Shift.clock(minutes.wrappedValue))
                 .accessibilityAdjustableAction { direction in
-                    minutes.wrappedValue = TimeScale.moved(minutes.wrappedValue, ticks: direction == .increment ? 1 : -1, elapsed: 0)
+                    minutes.wrappedValue = TimeScale.moved(minutes.wrappedValue, ticks: direction == .increment ? 1 : -1)
                 }
             HStack {
                 Text("00"); Spacer(); Text("06"); Spacer(); Text("12"); Spacer(); Text("18"); Spacer(); Text("24")
@@ -303,7 +303,6 @@ private struct TimeTrack: UIViewRepresentable {
     @MainActor final class Coordinator: NSObject, UIGestureRecognizerDelegate {
         let slider = UISlider()
         var minutes: Binding<Int>
-        private var started = 0.0
         private var consumed: CGFloat = 0
 
         init(_ minutes: Binding<Int>) { self.minutes = minutes }
@@ -321,15 +320,12 @@ private struct TimeTrack: UIViewRepresentable {
         }
 
         @objc func pan(_ gesture: UIPanGestureRecognizer) {
-            if gesture.state == .began {
-                started = CACurrentMediaTime()
-                consumed = 0
-            }
+            if gesture.state == .began { consumed = 0 }
             guard gesture.state == .began || gesture.state == .changed else { return }
             let ticks = Int((gesture.translation(in: slider).x - consumed) / 10)
             guard ticks != 0 else { return }
             consumed += CGFloat(ticks * 10)
-            minutes.wrappedValue = TimeScale.moved(minutes.wrappedValue, ticks: ticks, elapsed: CACurrentMediaTime() - started)
+            minutes.wrappedValue = TimeScale.moved(minutes.wrappedValue, ticks: ticks)
         }
     }
 }

@@ -17,14 +17,7 @@ import kotlin.math.roundToInt
 
 private const val LAST = 23 * 60 + 45
 
-internal fun dragTime(time: Int, ticks: Int, elapsed: Long): Int {
-    val step = when {
-        elapsed < 800 -> 15
-        elapsed < 1800 -> 30
-        else -> 60
-    }
-    return ((time + 7) / 15 * 15 + ticks * step).coerceIn(0, LAST)
-}
+internal fun dragTime(time: Int, ticks: Int) = (((time + 7) / 15 + ticks) * 15).coerceIn(0, LAST)
 
 @Composable
 fun TimeSlider(title: String, time: Int, select: (Int) -> Unit) {
@@ -55,19 +48,16 @@ fun TimeSlider(title: String, time: Int, select: (Int) -> Unit) {
             .pointerInput(Unit) {
                 val tick = 10.dp.toPx()
                 var offset = 0f
-                var started = 0L
                 var value = 0
                 detectHorizontalDragGestures(onDragStart = {
                     offset = 0f
-                    started = 0L
                     value = current
-                }) { change, dx ->
-                    if (started == 0L) started = change.uptimeMillis
+                }) { _, dx ->
                     offset += dx
                     val ticks = (offset / tick).toInt()
                     if (ticks != 0) {
                         offset -= ticks * tick
-                        value = dragTime(value, ticks, change.uptimeMillis - started)
+                        value = dragTime(value, ticks)
                         update(value)
                     }
                 }

@@ -10,6 +10,7 @@ struct ProposalView: View {
     @State private var date: Date
     @State private var editing: SelectedDay?
     @State private var discard = false
+    @State private var resetDay: Int?
     private let revisionID: UUID?
     private var direct: Bool { store.admin && revisionID == nil }
 
@@ -49,6 +50,21 @@ struct ProposalView: View {
                         }.buttonStyle(.plain)
                         if changes[day] != nil {
                             Button("Angre endringer denne dagen") { changes[day] = nil }
+                        }
+                        if direct && store.plan.internalDays[day] != nil {
+                            Button("Tilbakestill til offisiell", role: .destructive) { resetDay = day }
+                                .confirmationDialog("Tilbakestill kun \(Days.label(day, "d. MMM yyyy")) til offisiell turnus? Andre datoer beholdes.",
+                                    isPresented: Binding(get: { resetDay == day }, set: { if !$0 { resetDay = nil } }),
+                                    titleVisibility: .visible) {
+                                    Button("Tilbakestill", role: .destructive) {
+                                        Task {
+                                            if await store.save(ScheduleEdit(kind: "resetInternal", id: UUID(), day: day)) {
+                                                changes[day] = nil
+                                                if days.count == 1 && note.isEmpty { dismiss() }
+                                            }
+                                        }
+                                    }
+                                }
                         }
                     } header: {
                         Text(Days.label(day, "EEEE d. MMM yyyy"))

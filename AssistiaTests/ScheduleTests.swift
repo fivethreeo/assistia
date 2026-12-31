@@ -2,13 +2,13 @@ import XCTest
 @testable import Assistia
 
 final class ScheduleTests: XCTestCase {
-    func testTimeScaleAcceleratesWithoutWrapping() {
+    func testTimeScaleUsesQuarterHoursWithoutWrapping() {
         XCTAssertEqual(TimeScale.tapped(0.5), 720)
-        XCTAssertEqual(TimeScale.moved(600, ticks: 1, elapsed: 0.2), 615)
-        XCTAssertEqual(TimeScale.moved(615, ticks: 1, elapsed: 1), 645)
-        XCTAssertEqual(TimeScale.moved(645, ticks: -1, elapsed: 2), 585)
-        XCTAssertEqual(TimeScale.moved(1395, ticks: 2, elapsed: 2), 1425)
-        XCTAssertEqual(TimeScale.moved(15, ticks: -2, elapsed: 1), 0)
+        XCTAssertEqual(TimeScale.moved(600, ticks: 1), 615)
+        XCTAssertEqual(TimeScale.moved(615, ticks: 1), 630)
+        XCTAssertEqual(TimeScale.moved(645, ticks: -1), 630)
+        XCTAssertEqual(TimeScale.moved(1395, ticks: 4), 1425)
+        XCTAssertEqual(TimeScale.moved(15, ticks: -2), 0)
     }
 
     func testTypeTimesOnlyApplyToNewShifts() throws {
