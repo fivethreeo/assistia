@@ -4,3 +4,10 @@ Assistia/LocalRoster.json
 DerivedData/
 .build/
 .DS_Store
+*.p8
+*.p12
+*.key
+*.mobileprovision
+*.cer
+*.ipa
+*.xcarchive/
