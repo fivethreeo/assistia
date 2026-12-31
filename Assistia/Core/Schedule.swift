@@ -109,11 +109,29 @@ struct Rotation: Codable, Equatable, Identifiable {
     }
 }
 
+struct ChangeRequest: Identifiable, Codable, Equatable {
+    enum Status: String, Codable {
+        case pending = "Venter på svar"
+        case approved = "Godkjent"
+        case rejected = "Avslått"
+        case outdated = "Utgått"
+    }
+
+    var id = UUID()
+    var author: String
+    var note: String
+    var before: [Int: [Shift]]
+    var after: [Int: [Shift]]
+    var status: Status = .pending
+}
+
 struct Schedule: Codable, Equatable {
     var base: Rotation
     var scheduled: [Rotation] = []
     var drafts: [Rotation] = []
     var exceptions: [Int: [Shift]] = [:]
+    var requests: [ChangeRequest] = []
+    private(set) var internalDays: [Int: [Shift]] = [:]
     var people: [String]
     var types: [ShiftType]
 
@@ -160,6 +178,53 @@ struct Schedule: Codable, Equatable {
 
     func shifts(_ day: Int) -> [Shift] {
         exceptions[day] ?? template(day)
+    }
+
+    func working(_ day: Int) -> [Shift] {
+        internalDays[day] ?? shifts(day)
+    }
+
+    mutating func propose(author: String, note: String, changes: [Int: [Shift]]) {
+        let changed = changes.filter { working($0.key) != $0.value }
+        guard people.contains(author), !changed.isEmpty else { return }
+        let before = Dictionary(uniqueKeysWithValues: changed.keys.map { ($0, working($0)) })
+        requests.append(ChangeRequest(author: author, note: note, before: before, after: changed))
+    }
+
+    mutating func decide(_ id: UUID, approve: Bool) {
+        guard let i = requests.firstIndex(where: { $0.id == id && $0.status == .pending }) else { return }
+        if !approve {
+            requests[i].status = .rejected
+            return
+        }
+        guard requests[i].before.allSatisfy({ working($0.key) == $0.value }) else {
+            requests[i].status = .outdated
+            return
+        }
+        // Replay in approval order, not submission order, so a swap is always atomic.
+        var approved = requests.remove(at: i)
+        approved.status = .approved
+        requests.append(approved)
+        reconcile()
+    }
+
+    mutating func reconcile() {
+        internalDays.removeAll()
+        for i in requests.indices where requests[i].status == .approved {
+            let request = requests[i]
+            guard request.before.allSatisfy({ working($0.key) == $0.value }) else {
+                requests[i].status = .outdated
+                continue
+            }
+            for (day, shifts) in request.after {
+                internalDays[day] = shifts == self.shifts(day) ? nil : shifts
+            }
+        }
+        for i in requests.indices where requests[i].status == .pending {
+            if !requests[i].before.allSatisfy({ working($0.key) == $0.value }) {
+                requests[i].status = .outdated
+            }
+        }
     }
 
     mutating func setTemplate(_ shifts: [Shift], day: Int) {
@@ -210,6 +275,13 @@ struct Schedule: Codable, Equatable {
         for day in Array(exceptions.keys) {
             for j in exceptions[day]!.indices { transform(&exceptions[day]![j]) }
         }
+        for i in requests.indices {
+            for day in Array(requests[i].before.keys) {
+                for j in requests[i].before[day]!.indices { transform(&requests[i].before[day]![j]) }
+                for j in requests[i].after[day]!.indices { transform(&requests[i].after[day]![j]) }
+            }
+        }
+        reconcile()
     }
 }
 
@@ -243,6 +315,10 @@ actor MockServer: ScheduleService {
     func save(_ schedule: Schedule) throws {
         try FileManager.default.createDirectory(at: file.deletingLastPathComponent(),
                                                withIntermediateDirectories: true)
-        try JSONEncoder().encode(schedule).write(to: file, options: [.atomic, .completeFileProtection])
+        var options: Data.WritingOptions = [.atomic]
+        #if os(iOS)
+        options.insert(.completeFileProtection)
+        #endif
+        try JSONEncoder().encode(schedule).write(to: file, options: options)
     }
 }

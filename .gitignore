@@ -2,4 +2,5 @@
 Assistia/LocalRoster.json
 *.xcodeproj/
 DerivedData/
+.build/
 .DS_Store

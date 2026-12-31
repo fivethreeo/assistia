@@ -6,26 +6,29 @@ struct DayEditor: View {
     let day: Int
     private let draftID: UUID?
     private let initial: [Shift]
+    private let applyProposal: (([Shift]) -> Void)?
     @State private var repeating = false
     @State private var shifts: [Shift]
     @State private var draft: Shift?
     @State private var reset = false
 
-    init(day: Int, plan: Schedule, rotation: Rotation? = nil) {
+    init(day: Int, plan: Schedule, rotation: Rotation? = nil,
+         proposed: [Shift]? = nil, applyProposal: (([Shift]) -> Void)? = nil) {
         self.day = day
         draftID = rotation?.id
-        initial = rotation?.days[day] ?? plan.shifts(day)
+        self.applyProposal = applyProposal
+        initial = proposed ?? rotation?.days[day] ?? plan.shifts(day)
         _shifts = State(initialValue: initial)
     }
 
-    private var hasException: Bool { draftID == nil && store.plan.exceptions[day] != nil }
+    private var hasException: Bool { applyProposal == nil && draftID == nil && store.plan.exceptions[day] != nil }
     private var template: [Shift] { store.plan.template(day) }
     private var changed: Bool { shifts != (repeating ? template : initial) }
 
     var body: some View {
         NavigationStack {
             List {
-                if draftID == nil {
+                if draftID == nil && applyProposal == nil {
                     Section {
                         Picker("Endre", selection: $repeating) {
                             Text("Kun denne datoen").tag(false)
@@ -78,7 +81,12 @@ struct DayEditor: View {
                     Button("Avbryt") { dismiss() }
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Lagre") {
+                    Button(applyProposal == nil ? "Lagre" : "Ferdig") {
+                        if let applyProposal {
+                            applyProposal(shifts)
+                            dismiss()
+                            return
+                        }
                         var next = store.plan
                         if let draftID {
                             guard let i = next.drafts.firstIndex(where: { $0.id == draftID }) else { return }

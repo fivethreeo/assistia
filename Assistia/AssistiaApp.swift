@@ -8,6 +8,7 @@ final class Store {
     private(set) var saving = false
     var failure: String?
     var admin = false
+    var official = false
     var week = Days.monday(Days.number(.now))
     var person = UserDefaults.standard.string(forKey: "person") ?? "" {
         didSet { UserDefaults.standard.set(person, forKey: "person") }
@@ -28,7 +29,21 @@ final class Store {
     }
 
     func save(_ next: Schedule) async -> Bool {
-        guard admin, !saving else { return false }
+        guard admin else { return false }
+        var validated = next
+        validated.reconcile()
+        return await persist(validated)
+    }
+
+    func submit(author: String, note: String, changes: [Int: [Shift]]) async -> Bool {
+        var next = plan
+        next.propose(author: author, note: note, changes: changes)
+        guard next.requests.count > plan.requests.count else { return false }
+        return await persist(next)
+    }
+
+    private func persist(_ next: Schedule) async -> Bool {
+        guard !saving else { return false }
         saving = true
         defer { saving = false }
         do {
@@ -55,6 +70,9 @@ struct AssistiaApp: App {
                             .tabItem { Label("Turnus", systemImage: "calendar") }
                         WeekView(mine: true)
                             .tabItem { Label("Mine vakter", systemImage: "person.fill") }
+                        RequestsView()
+                            .tabItem { Label("Bytter", systemImage: "arrow.left.arrow.right") }
+                            .badge(store.plan.requests.filter { $0.status == .pending }.count)
                         SettingsView()
                             .tabItem { Label("Innstillinger", systemImage: "gearshape") }
                     }
@@ -110,13 +128,19 @@ struct WeekView: View {
     }
 
     private func visibleShifts(_ day: Int) -> [Shift] {
-        store.plan.shifts(day).filter { !mine || $0.person == store.person }
+        let shifts = store.official ? store.plan.shifts(day) : store.plan.working(day)
+        return shifts.filter { !mine || $0.person == store.person }
     }
 
     var body: some View {
         @Bindable var store = store
         NavigationStack {
             VStack(spacing: 0) {
+                Picker("Visning", selection: $store.official) {
+                    Text("Arbeidsplan").tag(false)
+                    Text("Offisiell").tag(true)
+                }
+                .pickerStyle(.segmented).padding(.horizontal)
                 weekHeader
                 if mine {
                     Picker("Vis vakter for", selection: $store.person) {
@@ -133,7 +157,7 @@ struct WeekView: View {
                     )
                 } else if compact && !mine && !typeSize.isAccessibilitySize {
                     List(days, id: \.self) { day in
-                        if store.admin {
+                        if store.admin || !store.official {
                             Button { editing = day } label: {
                                 CompactDay(day: day)
                             }.buttonStyle(.plain)
@@ -165,8 +189,11 @@ struct WeekView: View {
                                             .accessibilityLabel("Datoendring")
                                     }
                                     Spacer()
-                                    if store.admin && !mine {
-                                        Button("Rediger") { editing = day }
+                                    if !store.official && store.plan.internalDays[day] != nil {
+                                        Text("Internt").foregroundStyle(.orange)
+                                    }
+                                    if !store.official || (store.admin && !mine) {
+                                        Button(store.official ? "Rediger" : "Foreslå") { editing = day }
                                             .font(.subheadline.weight(.medium))
                                     }
                                 }
@@ -217,7 +244,10 @@ struct WeekView: View {
                 .presentationDetents([.medium, .large])
             }
             .sheet(isPresented: Binding(get: { editing != nil }, set: { if !$0 { editing = nil } })) {
-                if let editing { DayEditor(day: editing, plan: store.plan) }
+                if let editing {
+                    if store.official { DayEditor(day: editing, plan: store.plan) }
+                    else { ProposalView(day: editing, person: store.person) }
+                }
             }
         }
     }
@@ -258,7 +288,7 @@ struct CompactDay: View {
     var body: some View {
         let today = day == Days.number(.now)
         let rotation = store.plan.active(day)
-        let shifts = store.plan.shifts(day)
+        let shifts = store.official ? store.plan.shifts(day) : store.plan.working(day)
         HStack(spacing: 12) {
             VStack(spacing: 2) {
                 Text(Days.label(day, "EEE").uppercased()).font(.caption.weight(.semibold))
@@ -269,6 +299,10 @@ struct CompactDay: View {
             .background(today ? Color.teal : Color.secondary.opacity(0.1), in: RoundedRectangle(cornerRadius: 13))
             .accessibilityLabel(Days.label(day, "EEEE d. MMMM"))
             VStack(alignment: .leading, spacing: 6) {
+                if !store.official && store.plan.internalDays[day] != nil {
+                    Label("Internt endret", systemImage: "arrow.left.arrow.right")
+                        .font(.caption.bold()).foregroundStyle(.orange)
+                }
                 if rotation.start == day {
                     Text(rotation.name).font(.subheadline.bold()).foregroundStyle(.teal)
                 }
@@ -294,7 +328,9 @@ struct CompactDay: View {
                 Image(systemName: "calendar.badge.clock").foregroundStyle(.teal)
                     .accessibilityLabel("Datoendring")
             }
-            if store.admin {
+            if !store.official {
+                Image(systemName: "arrow.left.arrow.right").foregroundStyle(.secondary).accessibilityLabel("Foreslå endring")
+            } else if store.admin {
                 Image(systemName: "pencil").foregroundStyle(.secondary).accessibilityLabel("Rediger")
             }
         }

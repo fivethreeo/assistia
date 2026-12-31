@@ -2,6 +2,41 @@ import XCTest
 @testable import Assistia
 
 final class ScheduleTests: XCTestCase {
+    func testWorkingChangesRequireApprovalAndNeverAlterOfficialShifts() throws {
+        var plan = Schedule.printed()
+        let first = plan.shifts(0)
+        let other = plan.shifts(2)
+        var timed = first[0]
+        timed.start = 480
+        timed.end = 960
+        let split = try XCTUnwrap(timed.split(at: 720, secondPerson: "Liv"))
+        plan.propose(author: "Liv", note: "", changes: [0: split, 2: []])
+        XCTAssertEqual(plan.working(0), first)
+        plan.decide(plan.requests[0].id, approve: true)
+        XCTAssertEqual(plan.working(0), split)
+        XCTAssertTrue(plan.working(2).isEmpty)
+        XCTAssertEqual(plan.shifts(0), first)
+        XCTAssertEqual(plan.shifts(2), other)
+        plan.exceptions[2] = [Shift(code: "DV")]
+        plan.reconcile()
+        XCTAssertEqual(plan.requests[0].status, .outdated)
+        XCTAssertEqual(plan.working(0), first)
+        XCTAssertEqual(plan.working(2), plan.shifts(2))
+    }
+
+    func testRejectionAndConflictingProposals() {
+        var plan = Schedule.printed()
+        plan.propose(author: "Liv", note: "", changes: [1: []])
+        plan.decide(plan.requests[0].id, approve: false)
+        XCTAssertEqual(plan.requests[0].status, .rejected)
+        XCTAssertTrue(plan.internalDays.isEmpty)
+        plan.propose(author: "Emil", note: "", changes: [1: []])
+        plan.propose(author: "Liv", note: "", changes: [1: [Shift(code: "DV")], 2: []])
+        plan.decide(plan.requests[1].id, approve: true)
+        XCTAssertEqual(plan.requests[1].status, .outdated)
+        XCTAssertFalse(plan.working(2).isEmpty)
+    }
+
     func testRotationWrapsBeforeAndAfterAnchor() {
         var plan = Schedule.printed()
         XCTAssertEqual(plan.shifts(-1), plan.shifts(41))

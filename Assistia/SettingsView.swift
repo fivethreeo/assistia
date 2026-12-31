@@ -36,7 +36,7 @@ struct SettingsView: View {
                     } header: {
                         Text("Publiserte turnuser")
                     } footer: {
-                        Text("Trykk på en turnus for å lage en kopi. Rediger enkeltvakter i Turnus.")
+                        Text("Trykk på en turnus for å lage en kopi. Rediger vakter i Turnus → Offisiell.")
                     }
                     Section("Utkast") {
                         ForEach(store.plan.drafts) { rotation in
@@ -168,6 +168,10 @@ struct EntryEditor: View {
     private var protectedType: Bool {
         guard isType, let original else { return false }
         return store.plan.types.count == 1 ||
+            store.plan.requests.contains { request in
+                (request.status == .approved || request.status == .pending) &&
+                    request.after.values.joined().contains { $0.code == original }
+            } ||
             ([store.plan.base] + store.plan.scheduled + store.plan.drafts).contains { rotation in
                 rotation.days.joined().contains { $0.code == original }
             } ||
