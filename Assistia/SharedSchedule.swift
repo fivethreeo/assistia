@@ -15,6 +15,8 @@ struct SharedSchedule: Decodable {
         var password: String?
         var plan: Schedule?
         var request: ChangeRequest?
+        var employee: String?
+        var invite: String?
     }
 
     private struct Failure: Decodable, LocalizedError {
@@ -36,11 +38,19 @@ struct SharedSchedule: Decodable {
         return data
     }
 
-    static func login(_ name: String, password: String) async throws -> Self {
-        let data = try await send(Input(action: "login", login: name, password: password))
+    static func login(_ name: String, password: String, invite: String? = nil) async throws -> Self {
+        let data = try await send(Input(action: invite == nil ? "login" : "register",
+                                        login: name, password: password, invite: invite))
         let session = try JSONDecoder().decode(Self.self, from: data)
         guard session.token != nil else { throw URLError(.badServerResponse) }
         return session
+    }
+
+    func invitation(for employee: String, revoke: Bool) async throws -> URL? {
+        struct Invitation: Decodable { let link: URL }
+        let data = try await Self.send(Input(action: revoke ? "revoke" : "invite", token: token, employee: employee))
+        if revoke { return nil }
+        return try JSONDecoder().decode(Invitation.self, from: data).link
     }
 
     func sync(plan: Schedule? = nil, proposal: ChangeRequest? = nil) async throws -> Self {

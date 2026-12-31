@@ -1,6 +1,7 @@
 <?php
 declare(strict_types=1);
 require __DIR__ . '/db.php';
+require __DIR__ . '/invitations.php';
 ini_set('display_errors', '0');
 header('Content-Type: application/json; charset=utf-8');
 header('Cache-Control: no-store');
@@ -99,6 +100,10 @@ try {
     $db = database();
     $action = $input->action ?? '';
     $response = [];
+    if ($action === 'register') {
+        registerEmployee($db, $input);
+        $action = 'login';
+    }
     if ($action === 'login') {
         $query = $db->prepare('SELECT * FROM assistia_accounts WHERE login=?');
         $query->execute([$input->login ?? '']);
@@ -118,6 +123,7 @@ try {
         $query->execute([$digest]);
         $account = $query->fetch();
         if (!$account) respond(401, ['error' => 'Logg inn på nytt.']);
+        if ($action === 'invite' || $action === 'revoke') invitation($db, $account, $input);
         if ($action === 'logout') {
             $db->prepare('DELETE FROM assistia_sessions WHERE digest=?')->execute([$digest]);
             respond(200, ['ok' => true]);
@@ -130,14 +136,22 @@ try {
         if ($action === 'save' && !$account->is_admin) respond(403, ['error' => 'Kun administrator.']);
         if (($input->revision ?? null) !== $revision) respond(409, ['error' => 'Turnusen er endret. Oppdater før du prøver igjen.']);
         if ($action === 'save') {
+            $previousPeople = $plan->people;
             $plan = $input->plan ?? null;
             validatePlan($plan);
         } else {
             proposal($input, $plan, $account);
         }
+        $db->beginTransaction();
         $query = $db->prepare('UPDATE assistia_schedule SET plan=?, revision=revision+1 WHERE id=1 AND revision=?');
         $query->execute([json_encode($plan, JSON_THROW_ON_ERROR), $revision]);
         if (!$query->rowCount()) respond(409, ['error' => 'Oppdater turnusen og prøv igjen.']);
+        if ($action === 'save') {
+            foreach (array_diff($previousPeople, $plan->people) as $removed) {
+                $db->prepare('DELETE FROM assistia_invitations WHERE employee=?')->execute([$removed]);
+            }
+        }
+        $db->commit();
         $revision++;
     } elseif (!in_array($action, ['login', 'load'], true)) {
         respond(400, []);

@@ -5,9 +5,11 @@ struct SettingsView: View {
     @State private var editor: Editor?
     @State private var login = ""
     @State private var password = ""
+    @State private var remember = false
+    @AppStorage("biometricLogin") private var biometricLogin = false
 
     private enum Editor: Identifiable {
-        case cycle(Rotation), draft(UUID), person(String?), type(ShiftType?), day(Int)
+        case cycle(Rotation), draft(UUID), person(String?), type(ShiftType?), day(Int), invite
         var id: String { String(describing: self) }
     }
 
@@ -18,6 +20,9 @@ struct SettingsView: View {
                 if let session = store.shared {
                     Section("Felles turnus") {
                         LabeledContent("Rolle", value: session.admin ? "Administrator" : (session.employee ?? "Bruker"))
+                        if session.admin {
+                            Button("Inviter medarbeider") { editor = .invite }
+                        }
                         Button("Oppdater fra server") { Task { await store.connect() } }
                         Button("Logg ut", role: .destructive) { Task { await store.disconnect() } }
                     }
@@ -26,12 +31,27 @@ struct SettingsView: View {
                         TextField("Brukernavn", text: $login)
                             .textInputAutocapitalization(.never).autocorrectionDisabled()
                         SecureField("Passord", text: $password)
+                        if BiometricLogin.available {
+                            Toggle("Husk med Face ID eller Touch ID", isOn: $remember)
+                        }
                         Button("Logg inn") {
                             Task {
-                                await store.connect(login: login, password: password)
+                                await store.connect(login: login, password: password, remember: remember)
                                 password = ""
+                                remember = false
                             }
                         }.disabled(login.isEmpty || password.isEmpty)
+                        if biometricLogin {
+                            Button("Logg inn med Face ID eller Touch ID") {
+                                Task {
+                                    do {
+                                        let credentials = try await BiometricLogin.read()
+                                        await store.connect(login: credentials[0], password: credentials[1])
+                                    } catch { store.failure = "Bruk brukernavn og passord for å logge inn." }
+                                }
+                            }
+                        }
+                        Button("Bruk invitasjon") { store.invitation = InvitationLink(text: "") }
                     }
                     Section {
                         Picker("Modus", selection: $store.admin) {
@@ -41,6 +61,9 @@ struct SettingsView: View {
                     } footer: {
                         Text("Lokal demo uten innlogging. Endringer lagres bare på denne enheten.")
                     }
+                }
+                if biometricLogin {
+                    Button("Fjern biometrisk innlogging", role: .destructive) { BiometricLogin.remove() }
                 }
                 if store.admin {
                     Section {
@@ -104,6 +127,7 @@ struct SettingsView: View {
             .navigationTitle("Innstillinger")
             .sheet(item: $editor) { item in
                 switch item {
+                case .invite: InviteEmployee()
                 case .cycle(let rotation): PublishedRotation(rotation: rotation)
                 case .draft(let id): DraftView(id: id)
                 case .person(let person): EntryEditor(person: person)

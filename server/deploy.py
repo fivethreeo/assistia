@@ -19,9 +19,15 @@ def remote(command, data=None):
 def install(initial):
     remote("set -eu; test -f webeasy-private/current/api/database.json; "
            "test -f webeasy/.htaccess; umask 077; mkdir -p assistia-private")
-    for name in ["db.php", "manage.php", "api.php", "index.php"]:
+    for name in ["apple-app-site-association", "assetlinks.json"]:
+        data = (root / "server" / name).read_bytes()
+        json.loads(data)
+        remote(f"set -eu; umask 077; cd assistia-private; cat > {name}.new; mv {name}.new {name}", data)
+    for name in ["db.php", "manage.php", "invitations.php", "api.php", "index.php"]:
         remote(f"set -eu; umask 077; cd assistia-private; cat > {name}.new; "
                f"php -l {name}.new; mv {name}.new {name}", (root / "server" / name).read_bytes())
+        if name == "manage.php":
+            remote("php assistia-private/manage.php invitations")
     if initial:
         directory = config / "assistia"
         directory.mkdir(mode=0o700, exist_ok=True)
@@ -44,10 +50,12 @@ def install(initial):
         test -d webeasy/assistia || mkdir -m 711 webeasy/assistia
         cp assistia-private/index.php webeasy/assistia/index.php
         chmod 640 webeasy/assistia/index.php
-        if ! grep -qF 'RewriteRule ^assistia/' webeasy/.htaccess; then
+        if ! grep -qF '# Assistia verified links' webeasy/.htaccess; then
             grep -qxF 'RewriteEngine On' webeasy/.htaccess
             cp -p webeasy/.htaccess "assistia-private/htaccess.$(date +%s)"
-            sed '/^RewriteEngine On$/a RewriteRule ^assistia/$ assistia/index.php [END]' webeasy/.htaccess > assistia-private/htaccess.new
+            sed -e '/^RewriteRule \^assistia\/\$ assistia\/index.php \[END\]$/d' \
+                -e '/^RewriteEngine On$/a # Assistia verified links\nRewriteRule ^assistia/(invite)?$ assistia/index.php [END]\nRewriteRule ^[.]well-known/(apple-app-site-association|assetlinks[.]json)$ assistia/index.php [END]' \
+                webeasy/.htaccess > assistia-private/htaccess.new
             chmod 644 assistia-private/htaccess.new
             mv assistia-private/htaccess.new webeasy/.htaccess
         fi""")

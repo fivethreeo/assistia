@@ -5,6 +5,11 @@ require __DIR__ . '/db.php';
 
 $db = database();
 switch ($argv[1] ?? '') {
+case 'invitations':
+    $db->exec('CREATE TABLE IF NOT EXISTS assistia_invitations (
+        employee VARCHAR(150) PRIMARY KEY, digest CHAR(64) NOT NULL UNIQUE, expires DATETIME NOT NULL
+    ) ENGINE=InnoDB CHARACTER SET utf8mb4 COLLATE utf8mb4_bin');
+    break;
 case 'init':
     $db->exec('CREATE TABLE IF NOT EXISTS assistia_accounts (
         login VARCHAR(100) PRIMARY KEY, password_hash VARCHAR(255) NOT NULL,

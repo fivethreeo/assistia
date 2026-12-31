@@ -8,6 +8,7 @@ final class Store {
     private(set) var saving = false
     private(set) var shared: SharedSchedule?
     var failure: String?
+    var invitation: InvitationLink?
     var admin = false
     var official = false
     var week = Days.monday(Days.number(.now))
@@ -36,14 +37,18 @@ final class Store {
         person = session.employee ?? (plan.people.contains(person) ? person : "")
     }
 
-    func connect(login: String? = nil, password: String = "") async {
+    func connect(login: String? = nil, password: String = "", code: String? = nil, remember: Bool = false) async {
         guard !saving else { return }
         saving = true
         defer { saving = false }
         do {
             if let login {
-                let session = try await SharedSchedule.login(login, password: password)
+                let session = try await SharedSchedule.login(login, password: password, invite: code)
                 apply(session)
+                invitation = nil
+                if remember && !BiometricLogin.save(login, password) {
+                    failure = "Du er logget inn, men biometrisk innlogging kunne ikke aktiveres."
+                }
             } else if let shared {
                 let session = try await shared.sync()
                 apply(session)
@@ -128,6 +133,13 @@ struct AssistiaApp: App {
                     ProgressView()
                 }
             }
+            .onContinueUserActivity(NSUserActivityTypeBrowsingWeb) { activity in
+                if let url = activity.webpageURL { store.invitation = InvitationLink(text: url.absoluteString) }
+            }
+            .onOpenURL { store.invitation = InvitationLink(text: $0.absoluteString) }
+            .sheet(item: $store.invitation) { invitation in
+                RegisterView(link: invitation.text)
+            }
             .environment(store)
             .environment(\.locale, Locale(identifier: "nb_NO"))
             .tint(Color.teal)
@@ -143,7 +155,7 @@ struct SaveError: ViewModifier {
         content
             .disabled(store.saving)
             .interactiveDismissDisabled(store.saving)
-            .alert("Kunne ikke lagre", isPresented: Binding(
+            .alert("Assistia", isPresented: Binding(
                 get: { store.failure != nil },
                 set: { if !$0 { store.failure = nil } }
             )) {

@@ -1,0 +1,8 @@
+[{
+  "relation": ["delegate_permission/common.handle_all_urls"],
+  "target": {
+    "namespace": "android_app",
+    "package_name": "no.assistia.android",
+    "sha256_cert_fingerprints": ["D8:BC:38:9B:6D:72:03:08:F6:92:03:E3:44:72:73:EA:14:73:61:3F:E9:C3:97:7A:69:F5:68:0D:9C:76:78:53"]
+  }
+}]
