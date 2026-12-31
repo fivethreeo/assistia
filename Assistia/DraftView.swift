@@ -43,11 +43,9 @@ struct DraftView: View {
                     }
                     Section {
                         let vacancies = draft.days.joined().filter { $0.person == nil }.count
-                        let missing = draft.days.joined().filter { $0.start == nil }.count
                         let empty = draft.days.filter(\.isEmpty).count
                         LabeledContent("Ledige vakter", value: "\(vacancies)")
                         LabeledContent("Dager uten vakter", value: "\(empty)")
-                        LabeledContent("Uten klokkeslett", value: "\(missing)")
                         ForEach(draft.overlappingDays, id: \.self) { slot in
                             Button {
                                 week = slot / 7
@@ -61,7 +59,7 @@ struct DraftView: View {
                     } header: {
                         Text("Sjekk før publisering")
                     } footer: {
-                        Text("Overlapp sjekkes bare i utkastet, for vakter med klokkeslett og medarbeider.")
+                        Text("Overlapp sjekkes bare i utkastet, for vakter med medarbeider.")
                     }
                     Section {
                         Picker("Publisering", selection: $replaceAll) {

@@ -2,6 +2,41 @@ import XCTest
 @testable import Assistia
 
 final class ScheduleTests: XCTestCase {
+    func testDefaultTimesAndTypeChanges() {
+        let plan = Schedule.printed()
+        for shifts in plan.base.days {
+            XCTAssertEqual(shifts.map(\.hours), ["10:00–22:00", "22:00–10:00 (+1)"])
+        }
+        let day = plan.types[0]
+        let night = ShiftType(code: "CUSTOM", name: "Natt", night: true)
+        var shift = day.newShift()
+        shift.changeType(from: day, to: night)
+        XCTAssertEqual(shift.hours, "22:00–10:00 (+1)")
+        shift.end = 240
+        shift.changeType(from: night, to: day)
+        XCTAssertEqual(shift.hours, "22:00–04:00 (+1)")
+    }
+
+    func testLegacyTimesUseSavedTypeAndPreserveCustomHours() async throws {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: file) }
+        var plan = Schedule.printed()
+        let custom = ShiftType(code: "X", name: "Natt", night: true)
+        plan.types.append(custom)
+        plan.base.days = [[custom.newShift(), Shift(code: "DV", start: 690, end: 840)]]
+        let data = try JSONEncoder().encode(plan)
+        var json = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        var base = try XCTUnwrap(json["base"] as? [String: Any])
+        var days = try XCTUnwrap(base["days"] as? [[[String: Any]]])
+        days[0][0]["start"] = nil
+        days[0][0]["end"] = nil
+        base["days"] = days
+        json["base"] = base
+        try JSONSerialization.data(withJSONObject: json).write(to: file)
+        let loaded = try await MockServer(file: file).load()
+        XCTAssertEqual(loaded, plan)
+    }
+
     func testWorkingChangesRequireApprovalAndNeverAlterOfficialShifts() throws {
         var plan = Schedule.printed()
         let first = plan.shifts(0)
@@ -17,7 +52,7 @@ final class ScheduleTests: XCTestCase {
         XCTAssertTrue(plan.working(2).isEmpty)
         XCTAssertEqual(plan.shifts(0), first)
         XCTAssertEqual(plan.shifts(2), other)
-        plan.exceptions[2] = [Shift(code: "DV")]
+        plan.exceptions[2] = [plan.types[0].newShift()]
         plan.reconcile()
         XCTAssertEqual(plan.requests[0].status, .outdated)
         XCTAssertEqual(plan.working(0), first)
@@ -31,7 +66,7 @@ final class ScheduleTests: XCTestCase {
         XCTAssertEqual(plan.requests[0].status, .rejected)
         XCTAssertTrue(plan.internalDays.isEmpty)
         plan.propose(author: "Emil", note: "", changes: [1: []])
-        plan.propose(author: "Liv", note: "", changes: [1: [Shift(code: "DV")], 2: []])
+        plan.propose(author: "Liv", note: "", changes: [1: [plan.types[0].newShift()], 2: []])
         plan.decide(plan.requests[1].id, approve: true)
         XCTAssertEqual(plan.requests[1].status, .outdated)
         XCTAssertFalse(plan.working(2).isEmpty)
@@ -56,7 +91,7 @@ final class ScheduleTests: XCTestCase {
         XCTAssertNil(plan.shifts(42)[0].person)
         plan.base.start = 7
         plan.base.resize(7)
-        plan.base.days[42] = [Shift(code: "DV")]
+        plan.base.days[42] = [plan.types[0].newShift()]
         XCTAssertTrue(plan.shifts(0).isEmpty)
         plan.exceptions[0] = nil
         XCTAssertEqual(plan.shifts(0), plan.base.days[42])
@@ -108,14 +143,15 @@ final class ScheduleTests: XCTestCase {
             XCTAssertNil(shift.split(at: minute, secondPerson: nil))
         }
 
-        func testOverlapAcrossCycleBoundaryButNotAtHandoff() {
-            var rotation = Schedule.printed().base
-            rotation.days[41] = [Shift(code: "NV", person: "Liv", start: 1200, end: 480)]
-            rotation.days[0] = [Shift(code: "DV", person: "Liv", start: 480, end: 960)]
-            XCTAssertTrue(rotation.overlappingDays.isEmpty)
-            rotation.days[0][0].start = 450
-            XCTAssertEqual(rotation.overlappingDays, [0, 41])
-        }
+    }
+
+    func testOverlapAcrossCycleBoundaryButNotAtHandoff() {
+        var rotation = Schedule.printed().base
+        rotation.days[41][1].person = "Liv"
+        rotation.days[0][0].person = "Liv"
+        XCTAssertTrue(rotation.overlappingDays.isEmpty)
+        rotation.days[0][0].start = 570
+        XCTAssertEqual(rotation.overlappingDays, [0, 41])
     }
 
     func testMockRoundTrip() async throws {

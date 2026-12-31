@@ -316,10 +316,8 @@ struct CompactDay: View {
                         Text(shift.code).font(.subheadline.weight(.medium)).foregroundStyle(.secondary)
                         Text(shift.person ?? "Ledig").fontWeight(.semibold)
                             .foregroundStyle(shift.person == nil ? Color.orange : .primary)
-                        if let hours = shift.hours {
-                            Spacer(minLength: 0)
-                            Text(hours).font(.caption.monospacedDigit())
-                        }
+                        Spacer(minLength: 0)
+                        Text(shift.hours).font(.caption.monospacedDigit())
                     }
                 }
             }
@@ -360,9 +358,7 @@ struct ShiftRow: View {
                     .font(.subheadline).foregroundStyle(.secondary)
             }
             Spacer(minLength: 0)
-            if let hours = shift.hours {
-                Text(hours).font(.subheadline.monospacedDigit())
-            }
+            Text(shift.hours).font(.subheadline.monospacedDigit())
         }
         .padding(.vertical, 3)
         .accessibilityElement(children: .combine)

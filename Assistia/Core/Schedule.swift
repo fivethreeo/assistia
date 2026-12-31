@@ -38,27 +38,40 @@ struct ShiftType: Codable, Equatable, Identifiable {
     var name: String
     var night: Bool
     var id: String { code }
+
+    func newShift(person: String? = nil) -> Shift {
+        Shift(code: code, person: person, start: night ? 1320 : 600, end: night ? 600 : 1320)
+    }
 }
 
 struct Shift: Codable, Identifiable, Equatable {
     var id = UUID()
     var code: String
     var person: String?
-    var start: Int?
-    var end: Int?
+    var start: Int
+    var end: Int
     var nextDay = false
+
+    mutating func changeType(from old: ShiftType, to new: ShiftType) {
+        let previous = old.newShift()
+        if !nextDay && start == previous.start && end == previous.end {
+            let defaults = new.newShift()
+            start = defaults.start
+            end = defaults.end
+        }
+        code = new.code
+    }
 
     static func clock(_ minutes: Int) -> String {
         String(format: "%02d:%02d", minutes / 60, minutes % 60)
     }
 
-    var hours: String? {
-        guard let start, let end else { return nil }
+    var hours: String {
         return (nextDay ? "+1 " : "") + Self.clock(start) + "–" + Self.clock(end) + (end < start ? " (+1)" : "")
     }
 
     func split(at minute: Int, secondPerson: String?) -> [Shift]? {
-        guard let start, let end, start != end else { return nil }
+        guard start != end else { return nil }
         let duration = (end - start + 1440) % 1440
         let offset = (minute - start + 1440) % 1440
         guard offset > 0, offset < duration else { return nil }
@@ -66,6 +79,32 @@ struct Shift: Codable, Identifiable, Equatable {
         first.end = minute
         return [first, Shift(code: code, person: secondPerson, start: minute, end: end,
                              nextDay: nextDay || minute < start)]
+    }
+}
+
+extension Shift {
+    static let legacyTypes = CodingUserInfoKey(rawValue: "legacyShiftTypes")!
+
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        id = try values.decode(UUID.self, forKey: .id)
+        code = try values.decode(String.self, forKey: .code)
+        person = try values.decodeIfPresent(String.self, forKey: .person)
+        nextDay = try values.decode(Bool.self, forKey: .nextDay)
+        if let start = try values.decodeIfPresent(Int.self, forKey: .start),
+           let end = try values.decodeIfPresent(Int.self, forKey: .end) {
+            self.start = start
+            self.end = end
+        } else {
+            // Build 1 omitted both fields for untimed shifts, including custom types.
+            let types = decoder.userInfo[Self.legacyTypes] as? [ShiftType]
+            let savedCode = code
+            let type = types?.first { $0.code == savedCode }
+                ?? ShiftType(code: savedCode, name: "", night: ["NV", "NVH", "NVS"].contains(savedCode))
+            let defaults = type.newShift()
+            start = defaults.start
+            end = defaults.end
+        }
     }
 }
 
@@ -94,7 +133,9 @@ struct Rotation: Codable, Equatable, Identifiable {
         for day in 0...days.count {
             let slot = day % days.count
             for shift in days[slot] {
-                guard let person = shift.person, let start = shift.start, let end = shift.end else { continue }
+                guard let person = shift.person else { continue }
+                let start = shift.start
+                let end = shift.end
                 let from = (day + (shift.nextDay ? 1 : 0)) * 1440 + start
                 let to = from + (end - start + 1440) % 1440
                 for (otherStart, otherEnd, otherSlot) in intervals[person] ?? []
@@ -150,21 +191,20 @@ struct Schedule: Codable, Equatable {
             [("Sara","Iver"), ("Nora","Emil"), ("Liv","Emil"), ("Nora","Emil"),
              ("Sara","Iver"), ("Sara","Iver"), ("Sara","Iver")]
         ]
+        let day = ShiftType(code: "DV", name: "Dag", night: false)
+        let weekend = ShiftType(code: "DVH", name: "Dag helg", night: false)
+        let night = ShiftType(code: "NV", name: "Natt", night: true)
+        let weekendNight = ShiftType(code: "NVH", name: "Natt helg", night: true)
+        let sundayNight = ShiftType(code: "NVS", name: "Natt søndag", night: true)
         let rotation = rows.flatMap { week in
             week.enumerated().map { i, pair in
-                [Shift(code: i < 5 ? "DV" : "DVH", person: pair.0),
-                 Shift(code: i < 4 ? "NV" : i < 6 ? "NVH" : "NVS", person: pair.1)]
+                [(i < 5 ? day : weekend).newShift(person: pair.0),
+                 (i < 4 ? night : i < 6 ? weekendNight : sundayNight).newShift(person: pair.1)]
             }
         }
         return Schedule(base: Rotation(name: "Grunnturnus", start: 0, days: rotation),
                         people: ["Emil", "Iver", "Liv", "Noah", "Nora", "Sara"],
-                        types: [
-                            ShiftType(code: "DV", name: "Dag", night: false),
-                            ShiftType(code: "DVH", name: "Dag helg", night: false),
-                            ShiftType(code: "NV", name: "Natt", night: true),
-                            ShiftType(code: "NVH", name: "Natt helg", night: true),
-                            ShiftType(code: "NVS", name: "Natt søndag", night: true)
-                        ])
+                        types: [day, weekend, night, weekendNight, sundayNight])
     }
 
     func active(_ day: Int) -> Rotation {
@@ -310,7 +350,11 @@ actor MockServer: ScheduleService {
             }
             return plan
         }
-        return try JSONDecoder().decode(Schedule.self, from: Data(contentsOf: file))
+        struct TypeList: Decodable { let types: [ShiftType] }
+        let data = try Data(contentsOf: file)
+        let decoder = JSONDecoder()
+        decoder.userInfo[Shift.legacyTypes] = try decoder.decode(TypeList.self, from: data).types
+        return try decoder.decode(Schedule.self, from: data)
     }
 
     func save(_ schedule: Schedule) throws {

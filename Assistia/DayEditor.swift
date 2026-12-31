@@ -58,7 +58,7 @@ struct DayEditor: View {
                     .onDelete { shifts.remove(atOffsets: $0) }
                     .onMove { shifts.move(fromOffsets: $0, toOffset: $1) }
                     Button {
-                        if let type = store.plan.types.first { draft = Shift(code: type.code) }
+                        draft = store.plan.types.first?.newShift()
                     } label: {
                         Label("Legg til vakt", systemImage: "plus.circle.fill")
                     }
@@ -130,7 +130,7 @@ struct ShiftEditor: View {
     @State private var second: String?
 
     private var result: [Shift]? {
-        if shift.start != nil && shift.start == shift.end { return nil }
+        if shift.start == shift.end { return nil }
         return splitting ? shift.split(at: cut, secondPerson: second) : [shift]
     }
 
@@ -138,7 +138,14 @@ struct ShiftEditor: View {
         NavigationStack {
             Form {
                 Section {
-                    Picker("Vakttype", selection: $shift.code) {
+                    Picker("Vakttype", selection: Binding(
+                        get: { shift.code },
+                        set: { code in
+                            guard let old = store.plan.types.first(where: { $0.code == shift.code }),
+                                  let new = store.plan.types.first(where: { $0.code == code }) else { return }
+                            shift.changeType(from: old, to: new)
+                        }
+                    )) {
                         ForEach(store.plan.types) { type in
                             Text("\(type.code) · \(type.name)").tag(type.code)
                         }
@@ -146,30 +153,17 @@ struct ShiftEditor: View {
                     personPicker("Medarbeider", $shift.person)
                 }
                 Section {
-                    Toggle("Angi klokkeslett", isOn: Binding(
-                        get: { shift.start != nil },
-                        set: { enabled in
-                            let night = store.plan.types.first { $0.code == shift.code }?.night == true
-                            shift.start = enabled ? (night ? 1200 : 480) : nil
-                            shift.end = enabled ? (night ? 480 : 960) : nil
-                            shift.nextDay = false
-                            splitting = false
-                        }
-                    ))
-                    if shift.start != nil {
-                        timePicker("Fra", Binding(get: { shift.start ?? 0 }, set: { shift.start = $0 }))
-                        timePicker("Til", Binding(get: { shift.end ?? 0 }, set: { shift.end = $0 }))
-                        Toggle("Starter neste dag", isOn: $shift.nextDay)
-                    }
+                    timePicker("Fra", $shift.start)
+                    timePicker("Til", $shift.end)
+                    Toggle("Starter neste dag", isOn: $shift.nextDay)
                 } footer: {
                     Text("Slutt før start betyr at vakten går over midnatt.")
                 }
                 Section {
                     Toggle("Del vakt", isOn: $splitting)
-                        .disabled(shift.start == nil)
                         .onChange(of: splitting) { _, enabled in
-                            if enabled, let start = shift.start, let end = shift.end {
-                                cut = (start + (end - start + 1440) % 1440 / 2) % 1440
+                            if enabled {
+                                cut = (shift.start + (shift.end - shift.start + 1440) % 1440 / 2) % 1440
                             }
                         }
                     if splitting {
@@ -177,9 +171,7 @@ struct ShiftEditor: View {
                         personPicker("Andre del", $second)
                     }
                 } footer: {
-                    if shift.start == nil {
-                        Text("Angi klokkeslett for å dele vakten.")
-                    } else if result == nil {
+                    if result == nil {
                         Text("Sjekk tidene. Start og slutt må være ulike, og byttet må være innenfor vakten.")
                             .foregroundStyle(.red)
                     }
