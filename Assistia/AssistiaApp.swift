@@ -295,9 +295,9 @@ struct WeekView: View {
                 Label("Admin", systemImage: "pencil.circle.fill")
                     .labelStyle(.titleAndIcon).font(.subheadline).foregroundStyle(.teal)
             }
-            if !mine {
-                ToolbarItem(placement: .topBarTrailing) { PDFExportButton() }
-            }
+        }
+        if !mine {
+            ToolbarItem(placement: .topBarTrailing) { PDFExportButton() }
         }
         ToolbarItem(placement: .topBarTrailing) {
             Button("I dag") { store.week = Days.monday(Days.number(.now)) }

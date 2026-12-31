@@ -21,14 +21,15 @@ data class ShiftType(val code: String, val name: String, val night: Boolean) {
 
 data class Shift(
     val id: String = uid(), val code: String, val person: String? = null,
-    val start: Int, val end: Int, val nextDay: Boolean = false
+    val start: Int, val end: Int, val nextDay: Boolean = false, val splitFrom: String? = null
 ) {
     fun hours() = (if (nextDay) "+1 " else "") + clock(start) + "–" + clock(end) +
         (if (end < start) " (+1)" else "")
     fun duration() = Math.floorMod(end - start, 1440)
     fun split(at: Int, first: String?, second: String?): List<Shift>? {
         if (Math.floorMod(at - start, 1440) !in 1 until duration()) return null
-        return listOf(copy(end = at, person = first), copy(id = uid(), start = at, person = second, nextDay = nextDay || at < start))
+        return listOf(copy(end = at, person = first),
+            copy(id = uid(), start = at, person = second, nextDay = nextDay || at < start, splitFrom = id))
     }
 }
 

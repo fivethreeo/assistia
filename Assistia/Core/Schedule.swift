@@ -51,6 +51,7 @@ struct Shift: Codable, Identifiable, Equatable {
     var start: Int
     var end: Int
     var nextDay = false
+    var splitFrom: UUID?
 
     mutating func changeType(from old: ShiftType, to new: ShiftType) {
         let previous = old.newShift()
@@ -79,7 +80,7 @@ struct Shift: Codable, Identifiable, Equatable {
         first.person = firstPerson
         first.end = minute
         return [first, Shift(code: code, person: secondPerson, start: minute, end: end,
-                             nextDay: nextDay || minute < start)]
+                             nextDay: nextDay || minute < start, splitFrom: id)]
     }
 }
 

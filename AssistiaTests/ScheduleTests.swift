@@ -50,6 +50,7 @@ final class ScheduleTests: XCTestCase {
         XCTAssertTrue(parts[1].nextDay)
         XCTAssertEqual(parts[1].person, "Sara")
         XCTAssertNotEqual(parts[0].id, parts[1].id)
+        XCTAssertEqual(parts[1].splitFrom, parts[0].id)
         for minute in [1200, 480, 720] {
             XCTAssertNil(shift.split(at: minute, firstPerson: nil, secondPerson: nil))
         }

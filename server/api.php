@@ -28,6 +28,8 @@ function validateShifts($shifts, object $plan): void {
     foreach ($shifts as $shift) {
         check(is_object($shift) && is_string($shift->id ?? null)
             && preg_match('/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/iD', $shift->id)
+            && (!isset($shift->splitFrom) || (is_string($shift->splitFrom)
+                && preg_match('/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/iD', $shift->splitFrom)))
             && !isset($ids[$shift->id]) && in_array($shift->code ?? null, array_column($plan->types, 'code'), true)
             && (!isset($shift->person) || in_array($shift->person, $plan->people, true))
             && is_bool($shift->nextDay ?? null)

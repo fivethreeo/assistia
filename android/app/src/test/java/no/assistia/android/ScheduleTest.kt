@@ -16,6 +16,7 @@ class ScheduleTest {
         val split = night.split(240, "Sara", "Liv")!!
         assertEquals(listOf("Sara", "Liv"), split.map { it.person })
         assertTrue(split.last().nextDay)
+        assertEquals(split.first().id, split.last().splitFrom)
         assertNull(night.split(600, null, "Liv"))
         val change = Change(author = "Liv", note = "", before = mapOf(-1 to original),
             after = mapOf(-1 to (original.dropLast(1) + split)))
