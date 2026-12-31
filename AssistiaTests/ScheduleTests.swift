@@ -119,7 +119,7 @@ final class ScheduleTests: XCTestCase {
     }
 
     func testMockRoundTrip() async throws {
-        let file = URL.temporaryDirectory.appending(path: UUID().uuidString)
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: file) }
         var plan = Schedule.printed()
         plan.exceptions[-1] = plan.shifts(0)

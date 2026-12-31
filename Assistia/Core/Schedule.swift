@@ -293,7 +293,8 @@ protocol ScheduleService {
 actor MockServer: ScheduleService {
     let file: URL
 
-    init(file: URL = URL.applicationSupportDirectory.appending(path: "schedule.json")) {
+    init(file: URL = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        .appendingPathComponent("schedule.json")) {
         self.file = file
     }
 
