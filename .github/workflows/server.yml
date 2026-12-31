@@ -8,5 +8,6 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: php server/schedule_test.php
+      - run: php server/password_test.php
       - run: composer install --working-dir=server --no-plugins --no-scripts --no-interaction
       - run: php server/pdf_test.php

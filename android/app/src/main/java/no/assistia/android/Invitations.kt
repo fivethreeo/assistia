@@ -98,6 +98,34 @@ fun SignIn(store: Store, invitation: String? = null) {
 }
 
 @Composable
+fun ChangePassword(store: Store) {
+    var editing by remember { mutableStateOf(false) }
+    OutlinedButton(onClick = { editing = true }) { Text("Endre passord") }
+    if (!editing) return
+    val activity = LocalActivity.current as FragmentActivity
+    var current by remember { mutableStateOf("") }
+    var next by remember { mutableStateOf("") }
+    var repeated by remember { mutableStateOf("") }
+    Panel("Endre passord", { if (!store.busy) editing = false }) {
+        OutlinedTextField(current, { current = it }, label = { Text("Nåværende passord") },
+            singleLine = true, visualTransformation = PasswordVisualTransformation())
+        OutlinedTextField(next, { next = it }, label = { Text("Nytt passord") },
+            singleLine = true, visualTransformation = PasswordVisualTransformation())
+        OutlinedTextField(repeated, { repeated = it }, label = { Text("Gjenta nytt passord") },
+            singleLine = true, visualTransformation = PasswordVisualTransformation())
+        Text("Bruk 12–72 byte. Andre økter avsluttes. Aktiver biometri på nytt neste gang du logger inn.")
+        if (repeated.isNotEmpty() && repeated != next) Text("Passordene er ikke like.")
+        Button(enabled = !store.busy && current.isNotEmpty() && current != next &&
+            next.toByteArray().size in 12..72 && repeated == next, onClick = {
+            store.changePassword(current, next) {
+                editing = false
+                BiometricLogin(activity).clear()
+            }
+        }) { Text("Endre passord") }
+    }
+}
+
+@Composable
 fun ForgetLogin(store: Store? = null) {
     val activity = LocalActivity.current as FragmentActivity
     val vault = remember { BiometricLogin(activity) }

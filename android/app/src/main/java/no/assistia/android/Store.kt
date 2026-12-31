@@ -24,6 +24,7 @@ data class Edit(
 )
 
 private data class Reply(val plan: Plan, val revision: Long, val admin: Boolean, val employee: String?, val token: String?)
+private class SessionExpired : Exception("Logg inn på nytt.")
 
 class Store(app: Application) : AndroidViewModel(app) {
     private val json = Gson()
@@ -78,6 +79,7 @@ class Store(app: Application) : AndroidViewModel(app) {
             connection.setRequestProperty("Content-Type", "application/json")
             val data = mapOf("action" to action, "token" to token, "revision" to revision) + fields
             connection.outputStream.use { it.write(json.toJson(data).toByteArray()) }
+            if (connection.responseCode == 401 && action == "changes") throw SessionExpired()
             if (connection.responseCode != 200) {
                 val body = connection.errorStream?.bufferedReader()?.use { it.readText() }
                 val detail = runCatching { json.fromJson(body, JsonObject::class.java)["error"]?.asString }.getOrNull()
@@ -113,6 +115,11 @@ class Store(app: Application) : AndroidViewModel(app) {
             syncPaused = false
         } catch (cancel: kotlinx.coroutines.CancellationException) {
             throw cancel
+        } catch (expired: SessionExpired) {
+            if (token == session && !busy && editors == 0) {
+                clearSession()
+                message = expired.message
+            }
         } catch (_: Exception) {
             if (token == session) syncPaused = true
         }
@@ -133,17 +140,26 @@ class Store(app: Application) : AndroidViewModel(app) {
         done(json.fromJson(result, JsonObject::class.java)["link"]?.asString)
     }
 
+    fun changePassword(current: String, next: String, done: () -> Unit) = perform {
+        check(online)
+        send("password", "password" to current, "newPassword" to next)
+        done()
+        message = "Passordet er endret."
+    }
+
     fun refresh() = perform { if (online) apply(post("load")) }
 
+    private fun clearSession() {
+        token = null
+        admin = false
+        snapshot = null
+        syncPaused = false
+        employee = null
+        person = null
+    }
+
     fun logout() = perform {
-        try { send("logout") } finally {
-            token = null
-            admin = false
-            snapshot = null
-            syncPaused = false
-            employee = null
-            person = null
-        }
+        try { send("logout") } finally { clearSession() }
     }
 
     fun save(change: Edit, done: () -> Unit = {}) = perform {

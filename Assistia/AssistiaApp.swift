@@ -43,6 +43,12 @@ final class Store {
                   shared?.token == snapshot.token, shared?.revision == snapshot.revision else { return }
             syncPaused = false
             if let updated { apply(updated) }
+        } catch let error as SharedSchedule.Failure where error.expired {
+            guard !Task.isCancelled, !saving, shared?.token == snapshot.token else { return }
+            shared = nil
+            person = ""
+            syncPaused = false
+            failure = error.localizedDescription
         } catch {
             if !Task.isCancelled && shared?.token == snapshot.token { syncPaused = true }
         }

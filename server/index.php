@@ -8,17 +8,23 @@ if ($path === '/.well-known/apple-app-site-association' || $path === '/.well-kno
     readfile($private . '/' . basename($path));
     exit;
 }
-if ($path === '/assistia/invite') {
-    header('Content-Type: text/plain; charset=utf-8');
+if ($_SERVER['REQUEST_METHOD'] === 'GET') {
+    header('Vary: Accept');
+    header('X-Content-Type-Options: nosniff');
     header('Referrer-Policy: no-referrer');
     header('Cache-Control: no-store');
-    echo "Invitasjon til Assistia\n\n"
-        . "1. Kopier hele invitasjonslenken fra meldingen du fikk. Hold lenken privat.\n"
-        . "2. iPhone: Installer TestFlight og be administratoren om tilgang til Assistia. "
-        . "Android: Be administratoren om den signerte Assistia-appen. Installer nyeste versjon.\n"
-        . "3. Trykk på lenken i meldingen igjen, eller åpne Assistia → Innstillinger → Bruk invitasjon og lim inn lenken.\n"
-        . "4. Velg brukernavn og passord. Du kan aktivere biometrisk innlogging på enheten.\n\n"
-        . "Lenken kan bare brukes én gang og er gyldig i sju dager.";
-    exit;
+    $asset = $_GET['asset'] ?? '';
+    $assets = ['app.css' => 'text/css', 'app.js' => 'text/javascript'];
+    if (is_string($asset) && isset($assets[$asset])) {
+        header("Content-Type: {$assets[$asset]}; charset=utf-8");
+        readfile("$private/$asset");
+        exit;
+    }
+    if ($path === '/assistia/invite' || str_contains($_SERVER['HTTP_ACCEPT'] ?? '', 'text/html')) {
+        header("Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'");
+        header('Content-Type: text/html; charset=utf-8');
+        readfile("$private/app.html");
+        exit;
+    }
 }
 require $private . '/api.php';

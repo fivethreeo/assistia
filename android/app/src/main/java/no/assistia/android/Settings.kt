@@ -20,6 +20,7 @@ fun Settings(store: Store) {
         verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(store.employee ?: "Felles turnus · Administrator")
         if (store.admin) InviteEmployee(store)
+        ChangePassword(store)
         ForgetLogin()
         OutlinedButton(onClick = store::logout, enabled = !store.busy) { Text("Logg ut") }
         if (store.admin) {

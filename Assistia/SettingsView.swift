@@ -9,7 +9,7 @@ struct SettingsView: View {
     @AppStorage("biometricLogin") private var biometricLogin = false
 
     private enum Editor: Identifiable {
-        case cycle(Rotation), draft(UUID), person(String?), type(ShiftType?), day(Int), invite
+        case cycle(Rotation), draft(UUID), person(String?), type(ShiftType?), day(Int), invite, password
         var id: String { String(describing: self) }
     }
 
@@ -23,6 +23,7 @@ struct SettingsView: View {
                             Button("Inviter medarbeider") { editor = .invite }
                         }
                         Button("Oppdater fra server") { Task { await store.connect() } }
+                        Button("Endre passord") { editor = .password }
                         Button("Logg ut", role: .destructive) { Task { await store.disconnect() } }
                     }
                 } else {
@@ -119,6 +120,7 @@ struct SettingsView: View {
             .onChange(of: editor?.id) { _, value in store.editingSchedule = value != nil }
             .sheet(item: $editor) { item in
                 switch item {
+                case .password: PasswordEditor()
                 case .invite: InviteEmployee()
                 case .cycle(let rotation): PublishedRotation(rotation: rotation)
                 case .draft(let id): DraftView(id: id)
@@ -129,6 +131,50 @@ struct SettingsView: View {
             }
             .modifier(SaveError())
         }
+    }
+}
+
+private struct PasswordEditor: View {
+    @Environment(Store.self) private var store
+    @Environment(\.dismiss) private var dismiss
+    @State private var current = ""
+    @State private var next = ""
+    @State private var repeated = ""
+    @State private var saving = false
+    @State private var changed = false
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    SecureField("Nåværende passord", text: $current).textContentType(.password)
+                    SecureField("Nytt passord", text: $next).textContentType(.newPassword)
+                    SecureField("Gjenta nytt passord", text: $repeated).textContentType(.newPassword)
+                } footer: {
+                    Text("Bruk 12–72 byte. Andre økter avsluttes. Aktiver biometri på nytt neste gang du logger inn.")
+                    if !repeated.isEmpty && next != repeated { Text("Passordene er ikke like.").foregroundStyle(.red) }
+                }
+                Button("Endre passord") {
+                    guard let session = store.shared else { return }
+                    saving = true
+                    Task {
+                        defer { saving = false }
+                        do {
+                            try await session.changePassword(current: current, new: next)
+                            BiometricLogin.remove()
+                            changed = true
+                        } catch { store.failure = error.localizedDescription }
+                    }
+                }
+                .disabled(current.isEmpty || next == current || !(12...72).contains(next.utf8.count) || next != repeated)
+            }
+            .navigationTitle("Endre passord")
+            .toolbar { Button("Avbryt") { dismiss() } }
+            .disabled(saving)
+            .interactiveDismissDisabled(saving)
+            .alert("Passordet er endret", isPresented: $changed) { Button("OK") { dismiss() } }
+        }
+        .modifier(SaveError())
     }
 }
 

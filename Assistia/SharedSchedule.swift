@@ -31,6 +31,7 @@ struct SharedSchedule: Decodable {
         var revision: Int?
         var login: String?
         var password: String?
+        var newPassword: String?
         var change: ScheduleEdit?
         var request: ChangeRequest?
         var employee: String?
@@ -39,8 +40,10 @@ struct SharedSchedule: Decodable {
         var official: Bool?
     }
 
-    private struct Failure: Decodable, LocalizedError {
+    struct Failure: Decodable, LocalizedError {
         let error: String
+        var expired = false
+        enum CodingKeys: String, CodingKey { case error }
         var errorDescription: String? { error }
     }
 
@@ -51,9 +54,12 @@ struct SharedSchedule: Decodable {
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.httpBody = try JSONEncoder().encode(body)
         let (data, response) = try await URLSession.shared.data(for: request)
-        guard (response as? HTTPURLResponse)?.statusCode == 200 else {
-            throw (try? JSONDecoder().decode(Failure.self, from: data))
+        let status = (response as? HTTPURLResponse)?.statusCode
+        guard status == 200 else {
+            var failure = (try? JSONDecoder().decode(Failure.self, from: data))
                 ?? Failure(error: "Kunne ikke kontakte turnustjenesten.")
+            failure.expired = status == 401 && body.token != nil
+            throw failure
         }
         return data
     }
@@ -64,6 +70,10 @@ struct SharedSchedule: Decodable {
         let session = try JSONDecoder().decode(Self.self, from: data)
         guard session.token != nil else { throw URLError(.badServerResponse) }
         return session
+    }
+
+    func changePassword(current: String, new: String) async throws {
+        _ = try await Self.send(Input(action: "password", token: token, password: current, newPassword: new))
     }
 
     func invitation(for employee: String, revoke: Bool) async throws -> URL? {

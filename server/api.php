@@ -101,6 +101,29 @@ function proposal(object $input, object $plan, object $account): void {
     if ($direct) reconcile($plan);
 }
 
+function changePassword(PDO $db, object $account, string $digest, object $input): void {
+    $current = $input->password ?? null;
+    $next = $input->newPassword ?? null;
+    if (!is_string($current) || !password_verify($current, $account->password_hash)) {
+        usleep(450000);
+        respond(403, ['error' => 'Nåværende passord er feil.']);
+    }
+    if (!is_string($next) || strlen($next) < 12 || strlen($next) > 72 || str_contains($next, "\0")
+        || password_verify($next, $account->password_hash)) {
+        respond(422, ['error' => 'Velg et annet passord på 12–72 byte.']);
+    }
+    $hash = password_hash($next, PASSWORD_DEFAULT);
+    $db->beginTransaction();
+    $update = $db->prepare('UPDATE assistia_accounts SET password_hash=? WHERE login=? AND password_hash=?');
+    $update->execute([$hash, $account->login, $account->password_hash]);
+    if (!$update->rowCount()) {
+        $db->rollBack();
+        respond(409, ['error' => 'Passordet er allerede endret. Logg inn på nytt.']);
+    }
+    $db->prepare('DELETE FROM assistia_sessions WHERE login=? AND digest<>?')->execute([$account->login, $digest]);
+    $db->commit();
+}
+
 if (PHP_SAPI === 'cli') return;
 
 try {
@@ -136,6 +159,10 @@ try {
         $query->execute([$digest]);
         $account = $query->fetch();
         if (!$account) respond(401, ['error' => 'Logg inn på nytt.']);
+        if ($action === 'password') {
+            changePassword($db, $account, $digest, $input);
+            respond(200, ['ok' => true]);
+        }
         if ($action === 'invite' || $action === 'revoke') invitation($db, $account, $input);
         if ($action === 'logout') {
             $db->prepare('DELETE FROM assistia_sessions WHERE digest=?')->execute([$digest]);

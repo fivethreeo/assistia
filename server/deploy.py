@@ -19,9 +19,10 @@ def remote(command, data=None):
 def install(initial):
     remote("set -eu; test -f webeasy-private/current/api/database.json; "
            "test -f webeasy/.htaccess; umask 077; mkdir -p assistia-private")
-    for name in ["apple-app-site-association", "assetlinks.json"]:
+    for name in ["apple-app-site-association", "assetlinks.json", "app.html", "app.js", "app.css"]:
         data = (root / "server" / name).read_bytes()
-        json.loads(data)
+        if name in ["apple-app-site-association", "assetlinks.json"]:
+            json.loads(data)
         remote(f"set -eu; umask 077; cd assistia-private; cat > {name}.new; mv {name}.new {name}", data)
     for name in ["composer.json", "composer.lock"]:
         remote(f"set -eu; umask 077; cd assistia-private; cat > {name}.new; mv {name}.new {name}", (root / "server" / name).read_bytes())
