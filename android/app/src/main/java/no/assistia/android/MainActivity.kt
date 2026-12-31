@@ -2,8 +2,9 @@ package no.assistia.android
 
 import android.app.DatePickerDialog
 import android.app.TimePickerDialog
+import android.content.Intent
 import android.os.Bundle
-import androidx.activity.ComponentActivity
+import androidx.fragment.app.FragmentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.viewModels
 import androidx.compose.foundation.clickable
@@ -25,16 +26,30 @@ import androidx.compose.ui.window.DialogProperties
 import java.time.LocalDate
 import java.time.temporal.ChronoUnit
 
-class MainActivity : ComponentActivity() {
+class MainActivity : FragmentActivity() {
     private val store by viewModels<Store>()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (savedInstanceState == null) openInvite(intent)
         setContent {
             MaterialTheme(colorScheme = lightColorScheme(primary = Color(0xff006b64),
                 primaryContainer = Color(0xffc2f4e9), background = Color(0xfff5f8fa))) {
                 Assistia(store)
             }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        openInvite(intent)
+    }
+
+    private fun openInvite(intent: Intent) {
+        if (intent.action == Intent.ACTION_VIEW) {
+            val link = intent.dataString.orEmpty()
+            store.invitation = if (inviteCode(link) == null) "" else link
+            intent.data = null
         }
     }
 }
@@ -69,6 +84,14 @@ private fun Assistia(store: Store) {
                     else -> Settings(store)
                 }
             }
+        }
+    }
+    store.invitation?.let { link ->
+        Panel("Invitasjon", { if (!store.busy) store.invitation = null }) {
+            if (store.online) {
+                Text("Logg ut før du bruker en invitasjon til en ny konto.")
+                Button(onClick = store::logout, enabled = !store.busy) { Text("Logg ut") }
+            } else key(link) { SignIn(store, link) }
         }
     }
     store.message?.let {

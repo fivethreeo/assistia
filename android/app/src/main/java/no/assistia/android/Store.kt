@@ -34,6 +34,7 @@ class Store(app: Application) : AndroidViewModel(app) {
         private set
     var person by mutableStateOf<String?>(null)
     var message by mutableStateOf<String?>(null)
+    var invitation by mutableStateOf<String?>(null)
     var busy by mutableStateOf(false)
         private set
 
@@ -55,7 +56,7 @@ class Store(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    private suspend fun post(action: String, vararg fields: Pair<String, Any?>): Reply? = withContext(Dispatchers.IO) {
+    private suspend fun send(action: String, vararg fields: Pair<String, Any?>): String = withContext(Dispatchers.IO) {
         val connection = URL("https://webeasy.cavabonga.no/assistia/").openConnection() as HttpURLConnection
         try {
             connection.instanceFollowRedirects = false
@@ -71,9 +72,12 @@ class Store(app: Application) : AndroidViewModel(app) {
                 val detail = runCatching { json.fromJson(body, JsonObject::class.java)["error"]?.asString }.getOrNull()
                 error(detail ?: "Kunne ikke kontakte turnustjenesten.")
             }
-            if (action == "logout") null else connection.inputStream.bufferedReader().use { json.fromJson(it, Reply::class.java) }
+            connection.inputStream.bufferedReader().use { it.readText() }
         } finally { connection.disconnect() }
     }
+
+    private suspend fun post(action: String, vararg fields: Pair<String, Any?>): Reply =
+        json.fromJson(send(action, *fields), Reply::class.java)
 
     private fun apply(reply: Reply) {
         token = reply.token ?: token
@@ -85,14 +89,23 @@ class Store(app: Application) : AndroidViewModel(app) {
         person = employee ?: person?.takeIf { it in plan.people }
     }
 
-    fun login(name: String, password: String) = perform {
-        apply(post("login", "login" to name, "password" to password)!!)
+    fun login(name: String, password: String, code: String? = null, done: () -> Unit = {}) = perform {
+        check(!online)
+        apply(post(if (code == null) "login" else "register", "login" to name, "password" to password, "invite" to code))
+        invitation = null
+        done()
     }
 
-    fun refresh() = perform { if (online) apply(post("load")!!) }
+    fun invite(name: String, revoke: Boolean, done: (String?) -> Unit) = perform {
+        check(online && admin)
+        val result = send(if (revoke) "revoke" else "invite", "employee" to name)
+        done(json.fromJson(result, JsonObject::class.java)["link"]?.asString)
+    }
+
+    fun refresh() = perform { if (online) apply(post("load")) }
 
     fun logout() = perform {
-        try { post("logout") } finally {
+        try { send("logout") } finally {
             token = null
             admin = false
             online = false
@@ -114,7 +127,7 @@ class Store(app: Application) : AndroidViewModel(app) {
 
     private fun persist(next: Plan, proposal: Change?, done: () -> Unit) = perform {
         if (online) {
-            apply(if (proposal == null) post("save", "plan" to next)!! else post("propose", "request" to proposal)!!)
+            apply(if (proposal == null) post("save", "plan" to next) else post("propose", "request" to proposal))
         } else {
             withContext(Dispatchers.IO) {
                 val out = file.startWrite()

@@ -8,13 +8,10 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 
 @Composable
 fun Settings(store: Store) {
-    var name by remember { mutableStateOf("") }
-    var password by remember { mutableStateOf("") }
     val plan = store.plan
     var draft by remember { mutableStateOf<Rotation?>(null) }
     var person by remember { mutableStateOf<String?>(null) }
@@ -23,14 +20,12 @@ fun Settings(store: Store) {
         verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (store.online) {
             Text(store.employee ?: "Felles turnus · Administrator")
+            if (store.admin) InviteEmployee(store)
+            ForgetLogin()
             OutlinedButton(onClick = store::logout, enabled = !store.busy) { Text("Logg ut") }
         } else {
             Text("Felles turnus", fontWeight = FontWeight.Bold)
-            OutlinedTextField(name, { name = it }, label = { Text("Brukernavn") }, singleLine = true)
-            OutlinedTextField(password, { password = it }, label = { Text("Passord") },
-                visualTransformation = PasswordVisualTransformation(), singleLine = true)
-            Button(onClick = { store.login(name.trim(), password); password = "" },
-                enabled = !store.busy && name.isNotBlank() && password.isNotEmpty()) { Text("Logg inn") }
+            SignIn(store)
             HorizontalDivider()
             Text("Demo lagres bare på denne enheten.")
             Row(verticalAlignment = Alignment.CenterVertically) {

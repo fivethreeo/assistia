@@ -15,7 +15,27 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
       - name: Test and build Android
         working-directory: android
-        run: ./gradlew testDebugUnitTest lintDebug assembleDebug
+        run: ./gradlew testDebugUnitTest lintDebug assembleDebug assembleRelease
+      - name: Sign verified App Links build
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        env:
+          KEYSTORE: ${{ secrets.ASSISTIA_ANDROID_KEYSTORE }}
+          PASSWORD: ${{ secrets.ASSISTIA_ANDROID_PASSWORD }}
+        run: |
+          set -euo pipefail
+          umask 077
+          file=$(mktemp "$RUNNER_TEMP/assistia.XXXXXXXX")
+          trap 'rm -f -- "$file"' EXIT
+          printf '%s' "$KEYSTORE" | base64 -d > "$file"
+          signer="$ANDROID_HOME/build-tools/35.0.0/apksigner"
+          "$signer" sign --ks "$file" --ks-type PKCS12 --ks-key-alias assistia --ks-pass env:PASSWORD \
+            --out Assistia.apk android/app/build/outputs/apk/release/app-release-unsigned.apk
+          "$signer" verify --print-certs Assistia.apk
+      - uses: actions/upload-artifact@v4
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        with:
+          name: Assistia-Android
+          path: Assistia.apk
       - uses: actions/upload-artifact@v4
         with:
           name: Assistia-Android-debug
