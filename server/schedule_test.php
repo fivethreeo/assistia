@@ -105,6 +105,25 @@ $command = (object)['kind' => 'swap', 'id' => $id, 'original' => 'Emil', 'recipi
 $invalid = clone $command;
 $invalid->picks[] = $pick(0, 1);
 rejected(422, fn() => employeeSwap($plan, $invalid, $emil, ['Sara']));
+$vacancy = clone $command;
+$vacancy->recipient = '';
+$vacancy->picks = [$pick(2, 1), $pick(0)];
+rejected(422, fn() => employeeSwap($plan, $vacancy, $emil, ['Sara']));
+foreach ([false, true] as $official) {
+    $direct = json_decode(json_encode($plan));
+    $vacancy->official = $official;
+    employeeSwap($direct, $vacancy, $admin, []);
+    reconcile($direct);
+    verify(!isset(working($direct, 0)[0]->person) && working($direct, 2)[1]->person === 'Emil');
+    verify(isset(official($direct, 0)[0]->person) === !$official
+        && (official($direct, 2)[1]->person ?? null) === ($official ? 'Emil' : null));
+}
+$overlap = json_decode(json_encode($plan));
+$extra = clone working($plan, 2)[0];
+$extra->person = 'Emil';
+$extra->end = 1380;
+$overlap->exceptions->{2} = [$extra, working($plan, 2)[1]];
+rejected(409, fn() => employeeSwap($overlap, $vacancy, $admin, []));
 $command->official = true;
 rejected(403, fn() => employeeSwap($plan, $command, $emil, ['Sara']));
 foreach ([false, true] as $official) {

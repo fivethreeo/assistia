@@ -136,7 +136,8 @@ struct SwapReview: View {
                 ForEach(selected.keys.sorted { $0.day < $1.day }, id: \.self) { pick in
                     if let shift = selected[pick] {
                         VStack(alignment: .leading) {
-                            Text("\(shift.person ?? "") → \(shift.person == first ? partner : first)").bold()
+                            let destination = shift.person == first ? partner : first
+                            Text("\(shift.person ?? "Ledig") → \(destination.isEmpty ? "Ledig" : destination)").bold()
                             Text("\(Days.label(pick.day, "d. MMM yyyy")) · \(shift.code) \(shift.hours)")
                         }
                     }
@@ -190,7 +191,7 @@ struct RequestList: View {
                         RequestDetail(id: request.id)
                     } label: {
                         VStack(alignment: .leading, spacing: 5) {
-                            Text(request.recipient.map { "\(request.author) → \($0)" } ?? request.author).font(.headline)
+                            Text(request.recipient.map { "\(request.author) → \($0.isEmpty ? "Ledig" : $0)" } ?? request.author).font(.headline)
                             Text(request.after.keys.sorted().map { Days.label($0, "d. MMM yyyy") }.joined(separator: ", "))
                             Text(request.summary).font(.subheadline).foregroundStyle(.secondary)
                         }
@@ -214,7 +215,7 @@ private struct RequestDetail: View {
                 Section {
                     LabeledContent(request.direct == true ? (request.recipient == nil ? "Endret av" : "Assistent") : "Foreslått av",
                                    value: request.author)
-                    if let recipient = request.recipient { LabeledContent("Bytt med", value: recipient) }
+                    if let recipient = request.recipient { LabeledContent("Bytt med", value: recipient.isEmpty ? "Ledig" : recipient) }
                     LabeledContent("Status", value: request.summary)
                     if request.revised == true { Text("Forslaget er redigert.") }
                     if !request.note.isEmpty { Text(request.note) }

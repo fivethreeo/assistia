@@ -272,23 +272,24 @@ struct WeekView: View {
     }
 
     private var parties: [String] {
-        var names = Set(selected.values.compactMap(\.person))
+        var names = Set(selected.values.map { $0.person ?? "" })
         if !store.admin, let me = store.shared?.employee {
             names.remove(me)
             return [me] + names.sorted()
         }
-        return names.sorted()
+        let hasVacancy = names.remove("") != nil
+        return names.sorted() + (hasVacancy ? [""] : [])
     }
 
     private var swapBar: some View {
         VStack {
-            Text(selected.isEmpty ? (store.admin ? "Trykk på vakter for to assistenter" : "Trykk på egne vakter og en kollegas vakter") :
-                    parties.map { name in "\(name): \(selected.values.filter { $0.person == name }.count)" }.joined(separator: " ↔ "))
+            Text(selected.isEmpty ? (store.admin ? "Velg vakter for to assistenter, eller bytt med Ledig" : "Trykk på egne vakter og en kollegas vakter") :
+                    parties.map { name in "\(name.isEmpty ? "Ledig" : name): \(selected.values.filter { ($0.person ?? "") == name }.count)" }.joined(separator: " ↔ "))
             HStack {
                 Button("Avbryt") { swapping = false }
                 Button("Se bytte (\(selected.count))") { reviewing = true }
                     .buttonStyle(.borderedProminent)
-                    .disabled(parties.count != 2 || !parties.allSatisfy { name in selected.values.contains { $0.person == name } })
+                    .disabled(parties.count != 2 || !parties.allSatisfy { name in selected.values.contains { ($0.person ?? "") == name } })
             }
         }
     }
@@ -297,7 +298,7 @@ struct WeekView: View {
         let pick = SwapPick(day: day, id: shift.id)
         let owner = shift.person ?? ""
         let available = store.admin || owner == store.shared?.employee || store.plan.swapPartners?.contains(owner) == true
-        let enabled = !owner.isEmpty && available && (parties.count < 2 || parties.contains(owner))
+        let enabled = (store.admin || !owner.isEmpty) && available && (parties.count < 2 || parties.contains(owner))
         let chosen = selected[pick] != nil
         return Button {
             selected[pick] = chosen ? nil : shift

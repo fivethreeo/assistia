@@ -24,6 +24,7 @@ function swapConflict(object $plan, object $request, array $merged, bool $offici
         $before = array_column($request->before->{$day}, null, 'id');
         $after = array_column($request->after->{$day}, null, 'id');
         foreach ($shifts as $shift) {
+            if (!isset($shift->person)) continue;
             if (($after[$shift->id]->person ?? null) === ($before[$shift->id]->person ?? null)) continue;
             [$start, $end] = swapInterval($day, $shift);
             // A split segment can start the following day and cross another midnight.
@@ -69,7 +70,8 @@ function employeeSwap(object $plan, object $command, object $account, array $par
     $note = $command->note ?? '';
     check(($command->kind ?? '') === 'swap' && !in_array($id, array_column($plan->requests, 'id'), true)
         && is_string($partner) && $partner !== $me && ($admin || in_array($partner, $partners, true))
-        && in_array($partner, $plan->people, true) && is_string($note) && strlen($note) <= 2000
+        && (($admin && $partner === '') || in_array($partner, $plan->people, true))
+        && is_string($note) && strlen($note) <= 2000
         && is_array($picks) && count($picks) >= 2 && count($picks) <= 4200);
     $before = new stdClass();
     $after = new stdClass();
@@ -86,9 +88,12 @@ function employeeSwap(object $plan, object $command, object $account, array $par
         check(!isset($seen[$day][$index]));
         $seen[$day][$index] = true;
         $shift = clone $before->{$day}[$index];
-        check(in_array($shift->person ?? null, [$me, $partner], true));
-        $owners[$shift->person] = true;
-        $shift->person = $shift->person === $me ? $partner : $me;
+        // An empty recipient represents an open shift, never an employee name.
+        $owner = $shift->person ?? '';
+        check(in_array($owner, [$me, $partner], true));
+        $owners[$owner] = true;
+        if ($owner === $me && $partner === '') unset($shift->person);
+        else $shift->person = $owner === $me ? $partner : $me;
         $after->{$day}[$index] = $shift;
     }
     check(count($owners) === 2);

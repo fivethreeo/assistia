@@ -502,8 +502,8 @@ function proposal(day, request = null) {
 
 function swapParties() {
     const names = new Set(session.admin ? [] : [session.employee]);
-    for (const {shift} of swapSelection.values()) names.add(shift.person);
-    return [...names];
+    for (const {shift} of swapSelection.values()) names.add(shift.person ?? '');
+    return [...names].sort((a, b) => Number(!a) - Number(!b));
 }
 
 function swapShift(day, shift) {
@@ -515,26 +515,27 @@ function swapShift(day, shift) {
         document.getElementById(key).focus({preventScroll: true});
     });
     b.id = key;
-    b.disabled = !shift.person || (parties.length === 2 && !parties.includes(shift.person)) ||
-        (!session.admin && shift.person !== session.employee && !plan.swapPartners?.includes(shift.person));
+    b.disabled = (parties.length === 2 && !parties.includes(shift.person ?? '')) ||
+        (!session.admin && (!shift.person || (shift.person !== session.employee && !plan.swapPartners?.includes(shift.person))));
     return b;
 }
 
 function swapBar() {
     const items = [...swapSelection.values()].sort((a, b) => a.day - b.day);
     const [first, partner] = swapParties();
-    const give = items.filter(({shift}) => shift.person === first).length;
+    const give = items.filter(({shift}) => (shift.person ?? '') === first).length;
     const review = button(`Se bytte (${items.length})`, () => {
         const picks = items.map(({day, shift}) => ({day, id: shift.id}));
         const send = button(!session.admin ? 'Send forespørsel' : official ? 'Bytt offisielt' : 'Bytt internt',
             () => save('swap', {change: {kind: 'swap', id: uid(), original: first, recipient: partner, official, picks}}), 'primary');
         openEditor('Bytt vakter', ...items.map(({day, shift}) => stack(
-            el('strong', '', `${shift.person} → ${shift.person === first ? partner : first}`),
+            el('strong', '', `${shift.person || 'Ledig'} → ${shift.person === first ? partner || 'Ledig' : first}`),
             `${format(day)} · ${shift.code} ${hours(shift)}`)), send);
     }, 'primary');
     review.disabled = !give || give === items.length;
-    const hint = session.admin ? 'Trykk på vakter for to assistenter' : 'Trykk på egne vakter og en kollegas vakter';
-    return el('div', 'swap-bar box cluster spread', items.length ? `${first}: ${give} ↔ ${partner || 'Velg kollega'}: ${items.length - give}` : hint,
+    const hint = session.admin ? 'Velg vakter for to assistenter, eller bytt med Ledig' : 'Trykk på egne vakter og en kollegas vakter';
+    const other = partner === undefined ? 'Velg motpart' : partner || 'Ledig';
+    return el('div', 'swap-bar box cluster spread', items.length ? `${first || 'Ledig'}: ${give} ↔ ${other}: ${items.length - give}` : hint,
         row(button('Avbryt', () => { swapSelection = null; render(); }), review));
 }
 
@@ -546,7 +547,7 @@ function requests() {
         view.append(heading(waiting ? 'Til behandling' : 'Historikk'));
         for (const r of entries) {
             const status = r.status === 'Godkjent' ? (r.official ? 'Godkjent · offisiell' : r.direct ? 'Direkte · internt' : 'Godkjent · internt') : r.status;
-            const card = box(spread(heading(r.recipient ? `${r.author} → ${r.recipient}` : r.author), el('span', 'badge', status)));
+            const card = box(spread(heading(r.recipient != null ? `${r.author} → ${r.recipient || 'Ledig'}` : r.author), el('span', 'badge', status)));
             if (r.revised) card.append(muted('Forslaget er redigert.'));
             if (r.note) card.append(el('p', '', r.note));
             const keys = Object.keys(r.after).map(Number).sort((a, b) => a - b);

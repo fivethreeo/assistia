@@ -214,7 +214,7 @@ private fun Week(store: Store, mine: Boolean, weeks: PagerState, official: Boole
     var reviewing by remember(plan, official) { mutableStateOf(false) }
     val selected = remember(plan, official) { mutableStateMapOf<SwapPick, Shift>() }
     val parties = (listOfNotNull(store.employee.takeUnless { store.admin }) +
-        selected.values.mapNotNull { it.person }).distinct()
+        selected.values.map { it.person.orEmpty() }).distinct().sortedBy { it.isEmpty() }
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
         FilterChip(selected = !official, onClick = { mode(false) }, label = { Text("Arbeidsplan") })
         FilterChip(selected = official, onClick = { mode(true) }, label = { Text("Offisiell") })
@@ -248,16 +248,17 @@ private fun Week(store: Store, mine: Boolean, weeks: PagerState, official: Boole
     if (mine && !swapping) Choice(store.person ?: "Velg medarbeider", plan.people) { store.person = plan.people[it] }
     if (swapping) {
         Text(if (selected.isEmpty()) {
-            if (store.admin) "Trykk på vakter for to assistenter" else "Trykk på egne vakter og en kollegas vakter"
-        } else parties.joinToString(" ↔ ") { name -> "$name: ${selected.values.count { it.person == name }}" })
+            if (store.admin) "Velg vakter for to assistenter, eller bytt med Ledig" else "Trykk på egne vakter og en kollegas vakter"
+        } else parties.joinToString(" ↔ ") { name -> "${name.ifEmpty { "Ledig" }}: ${selected.values.count { it.person.orEmpty() == name }}" })
         Row {
             TextButton(onClick = { selected.clear(); swapping = false }) { Text("Avbryt") }
-            Button(enabled = parties.size == 2 && parties.all { name -> selected.values.any { it.person == name } },
+            Button(enabled = parties.size == 2 && parties.all { name -> selected.values.any { it.person.orEmpty() == name } },
                 onClick = { reviewing = true }) { Text("Se bytte (${selected.size})") }
         }
         if (reviewing) Panel("Bytt vakter", { reviewing = false }) {
             selected.entries.sortedBy { it.key.day }.forEach { (pick, shift) ->
-                Text("${shift.person} → ${parties.first { it != shift.person }}", fontWeight = FontWeight.Bold)
+                val destination = parties.first { it != shift.person.orEmpty() }
+                Text("${shift.person ?: "Ledig"} → ${destination.ifEmpty { "Ledig" }}", fontWeight = FontWeight.Bold)
                 Text("${label(pick.day)} · ${shift.code} ${shift.hours()}")
             }
             Button(enabled = !store.busy, onClick = {
@@ -312,9 +313,9 @@ private fun Week(store: Store, mine: Boolean, weeks: PagerState, official: Boole
                             if (!swapping) ShiftLine(shift, plan)
                             else {
                                 val pick = SwapPick(day, shift.id)
-                                val owner = shift.person
-                                val enabled = owner != null && (parties.size < 2 || owner in parties) &&
-                                    (store.admin || owner == store.employee || owner in plan.swapPartners.orEmpty())
+                                val owner = shift.person.orEmpty()
+                                val enabled = (parties.size < 2 || owner in parties) &&
+                                    (store.admin || (owner.isNotEmpty() && (owner == store.employee || owner in plan.swapPartners.orEmpty())))
                                 Row(Modifier.fillMaxWidth().clickable(enabled = enabled) {
                                     if (selected.remove(pick) == null) selected[pick] = shift
                                 }.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -494,7 +495,7 @@ private fun Requests(store: Store) {
         items(plan.requests.reversed().sortedBy { it.status != PENDING }, key = { it.id }) { r ->
             Card {
                 Column(Modifier.fillMaxWidth().padding(12.dp)) {
-                    val parties = r.recipient?.let { "${r.author} → $it" } ?: r.author
+                    val parties = r.recipient?.let { "${r.author} → ${it.ifEmpty { "Ledig" }}" } ?: r.author
                     Text("$parties · ${r.summary()}", fontWeight = FontWeight.Bold)
                     if (r.revised) Text("Forslaget er redigert.")
                     if (r.note.isNotBlank()) Text(r.note)
