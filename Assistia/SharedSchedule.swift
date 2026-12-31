@@ -62,6 +62,16 @@ struct SharedSchedule: Decodable {
         return result
     }
 
+    func changes() async throws -> Self? {
+        struct Poll: Decodable { let unchanged: Bool? }
+        let data = try await Self.send(Input(action: "changes", token: token, revision: revision))
+        let decoder = JSONDecoder()
+        if try decoder.decode(Poll.self, from: data).unchanged == true { return nil }
+        var updated = try decoder.decode(Self.self, from: data)
+        updated.token = token
+        return updated
+    }
+
     func logout() async {
         _ = try? await Self.send(Input(action: "logout", token: token))
     }

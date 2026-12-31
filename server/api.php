@@ -129,6 +129,11 @@ try {
             respond(200, ['ok' => true]);
         }
     }
+    if ($action === 'changes') {
+        $current = (int)$db->query('SELECT revision FROM assistia_schedule WHERE id=1')->fetchColumn();
+        if (($input->revision ?? null) === $current) respond(200, ['unchanged' => true]);
+        $action = 'load';
+    }
     $row = $db->query('SELECT * FROM assistia_schedule WHERE id=1')->fetch();
     $plan = json_decode($row->plan, false, 64, JSON_THROW_ON_ERROR);
     $revision = (int)$row->revision;

@@ -3,6 +3,7 @@ package no.assistia.android
 import android.app.Application
 import android.util.AtomicFile
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
@@ -24,6 +25,9 @@ class Store(app: Application) : AndroidViewModel(app) {
     private val demo = app.assets.open("demo.json").bufferedReader().use { json.fromJson(it, Plan::class.java) }
     private var token: String? = null
     private var revision = 0L
+    var editors by mutableIntStateOf(0)
+    var syncPaused by mutableStateOf(false)
+        private set
     var plan by mutableStateOf(demo)
         private set
     var online by mutableStateOf(false)
@@ -80,18 +84,39 @@ class Store(app: Application) : AndroidViewModel(app) {
         json.fromJson(send(action, *fields), Reply::class.java)
 
     private fun apply(reply: Reply) {
+        syncPaused = false
         token = reply.token ?: token
         revision = reply.revision
         online = true
         employee = reply.employee
         admin = reply.admin
         plan = reply.plan
-        person = employee ?: person?.takeIf { it in plan.people }
+        person = person?.takeIf { it in plan.people } ?: employee
+    }
+
+    suspend fun poll() {
+        if (!online || busy || editors > 0) return
+        val previous = revision
+        val session = token
+        try {
+            val data = send("changes")
+            if (busy || editors > 0 || token != session || revision != previous) return
+            if (!json.fromJson(data, JsonObject::class.java).has("unchanged")) {
+                apply(json.fromJson(data, Reply::class.java))
+            }
+            syncPaused = false
+        } catch (cancel: kotlinx.coroutines.CancellationException) {
+            throw cancel
+        } catch (_: Exception) {
+            if (token == session) syncPaused = true
+        }
     }
 
     fun login(name: String, password: String, code: String? = null, done: () -> Unit = {}) = perform {
         check(!online)
-        apply(post(if (code == null) "login" else "register", "login" to name, "password" to password, "invite" to code))
+        val result = post(if (code == null) "login" else "register", "login" to name, "password" to password, "invite" to code)
+        person = null
+        apply(result)
         invitation = null
         done()
     }
@@ -109,6 +134,7 @@ class Store(app: Application) : AndroidViewModel(app) {
             token = null
             admin = false
             online = false
+            syncPaused = false
             employee = null
             person = null
             plan = demo

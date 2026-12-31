@@ -7,6 +7,8 @@ final class Store {
     private(set) var ready = false
     private(set) var saving = false
     private(set) var shared: SharedSchedule?
+    var editingSchedule = false
+    private(set) var syncPaused = false
     var failure: String?
     var invitation: InvitationLink?
     var admin = false
@@ -31,10 +33,24 @@ final class Store {
     }
 
     private func apply(_ session: SharedSchedule) {
+        syncPaused = false
         shared = session
         plan = session.plan
         admin = session.admin
-        person = session.employee ?? (plan.people.contains(person) ? person : "")
+        person = plan.people.contains(person) ? person : (session.employee ?? "")
+    }
+
+    func poll() async {
+        guard let snapshot = shared, !saving, !editingSchedule else { return }
+        do {
+            let updated = try await snapshot.changes()
+            guard !Task.isCancelled, !saving, !editingSchedule,
+                  shared?.token == snapshot.token, shared?.revision == snapshot.revision else { return }
+            syncPaused = false
+            if let updated { apply(updated) }
+        } catch {
+            if !Task.isCancelled && shared?.token == snapshot.token { syncPaused = true }
+        }
     }
 
     func connect(login: String? = nil, password: String = "", code: String? = nil, remember: Bool = false) async {
@@ -44,6 +60,7 @@ final class Store {
         do {
             if let login {
                 let session = try await SharedSchedule.login(login, password: password, invite: code)
+                person = ""
                 apply(session)
                 invitation = nil
                 if remember && !BiometricLogin.save(login, password) {
@@ -61,6 +78,7 @@ final class Store {
         saving = true
         defer { saving = false }
         shared = nil
+        syncPaused = false
         admin = false
         plan = .printed()
         person = UserDefaults.standard.string(forKey: "person") ?? ""
@@ -105,6 +123,7 @@ final class Store {
 @main
 struct AssistiaApp: App {
     @State private var store = Store()
+    @Environment(\.scenePhase) private var phase
 
     var body: some Scene {
         WindowGroup {
@@ -144,6 +163,13 @@ struct AssistiaApp: App {
             .environment(\.locale, Locale(identifier: "nb_NO"))
             .tint(Color.teal)
             .task { if !store.ready { await store.load() } }
+            .task(id: phase == .active && store.shared != nil && !store.editingSchedule) {
+                guard phase == .active, store.shared != nil, !store.editingSchedule else { return }
+                while !Task.isCancelled {
+                    await store.poll()
+                    try? await Task.sleep(for: .seconds(store.syncPaused ? 12 : 3))
+                }
+            }
         }
     }
 }
@@ -194,6 +220,10 @@ struct WeekView: View {
                 }
                 .pickerStyle(.segmented).padding(.horizontal)
                 weekHeader
+                if store.syncPaused {
+                    Text("Synkronisering satt på pause. Sjekk nettverk eller innlogging i Innstillinger.")
+                        .font(.subheadline).foregroundStyle(.orange)
+                }
                 if mine {
                     Picker("Vis vakter for", selection: $store.person) {
                         Text("Velg medarbeider").tag("")
@@ -295,6 +325,7 @@ struct WeekView: View {
                 }
                 .presentationDetents([.medium, .large])
             }
+            .onChange(of: editing) { _, value in store.editingSchedule = value != nil }
             .sheet(isPresented: Binding(get: { editing != nil }, set: { if !$0 { editing = nil } })) {
                 if let editing {
                     if store.official { DayEditor(day: editing, plan: store.plan) }

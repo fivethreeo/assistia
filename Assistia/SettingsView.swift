@@ -125,6 +125,7 @@ struct SettingsView: View {
                 }
             }
             .navigationTitle("Innstillinger")
+            .onChange(of: editor?.id) { _, value in store.editingSchedule = value != nil }
             .sheet(item: $editor) { item in
                 switch item {
                 case .invite: InviteEmployee()

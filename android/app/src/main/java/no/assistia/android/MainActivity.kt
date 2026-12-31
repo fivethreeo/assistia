@@ -6,6 +6,7 @@ import android.content.Intent
 import android.os.Bundle
 import androidx.fragment.app.FragmentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.compose.LocalActivity
 import androidx.activity.viewModels
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -23,16 +24,36 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import kotlinx.coroutines.delay
 import java.time.LocalDate
 import java.time.temporal.ChronoUnit
 
 class MainActivity : FragmentActivity() {
-    private val store by viewModels<Store>()
+    val store by viewModels<Store>()
+    private var active by mutableStateOf(false)
+
+    override fun onResume() {
+        super.onResume()
+        active = true
+    }
+
+    override fun onPause() {
+        active = false
+        super.onPause()
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         if (savedInstanceState == null) openInvite(intent)
         setContent {
+            if (active && store.online && store.editors == 0) {
+                LaunchedEffect(store) {
+                    while (true) {
+                        store.poll()
+                        delay(if (store.syncPaused) 12000L else 3000L)
+                    }
+                }
+            }
             MaterialTheme(colorScheme = lightColorScheme(primary = Color(0xff006b64),
                 primaryContainer = Color(0xffc2f4e9), background = Color(0xfff5f8fa))) {
                 Assistia(store)
@@ -77,6 +98,8 @@ private fun Assistia(store: Store) {
                 if (store.online) TextButton(onClick = store::refresh, enabled = !store.busy) { Text("Oppdater") }
             }
             if (store.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+            if (store.syncPaused) Text("Synkronisering satt på pause. Sjekk nettverk eller innlogging.",
+                color = MaterialTheme.colorScheme.error)
             key(store.online, tab) {
                 when (tab) {
                     0, 1 -> Week(store, tab == 1, week, { week = it }, official, { official = it })
@@ -102,6 +125,11 @@ private fun Assistia(store: Store) {
 
 @Composable
 fun Panel(title: String, close: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+    val store = (LocalActivity.current as MainActivity).store
+    DisposableEffect(store) {
+        store.editors++
+        onDispose { store.editors-- }
+    }
     Dialog(onDismissRequest = close, properties = DialogProperties(usePlatformDefaultWidth = false, dismissOnClickOutside = false)) {
         Surface(Modifier.fillMaxSize()) {
             Column(Modifier.safeDrawingPadding().imePadding().padding(16.dp)) {
