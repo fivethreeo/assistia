@@ -242,9 +242,12 @@ async function exportPDF() {
     link.click();
     setTimeout(() => URL.revokeObjectURL(link.href), 60000);
 }
+function periodStart(day, rotation, expanded) {
+    const anchor = monday(rotation.start);
+    return expanded ? anchor + 42 * Math.floor((day - anchor) / 42) : monday(day);
+}
 function navigate(day) {
-    const anchor = monday(active(day).start);
-    week = sixWeeks ? anchor + 42 * Math.floor((day - anchor) / 42) : monday(day);
+    week = periodStart(day, active(day), sixWeeks);
     render();
 }
 function stepPeriod(direction) {
@@ -256,18 +259,22 @@ function changePeriod(expanded) {
     sixWeeks = expanded;
     navigate(!expanded && today() >= week && today() < week + 42 ? today() : week);
 }
+function periodControls(first, expanded, change, step, jump) {
+    const picker = dateInput(first, jump);
+    picker.oninput = event => event.stopPropagation();
+    picker.setAttribute('aria-label', 'Gå til dato');
+    return spread(row(toggle('1 uke', !expanded, () => change(false)), toggle('6 uker', expanded, () => change(true))),
+        row(button('‹ Forrige', () => step(-1)), button('I dag', () => jump(today())),
+            button('Neste ›', () => step(1)), picker));
+}
 function schedule() {
     const mine = tab === 'Mine vakter';
-    const picker = dateInput(week, navigate);
-    picker.setAttribute('aria-label', 'Gå til dato');
     const view = stack(
         !swapSelection && spread(row(toggle('Arbeidsplan', !official, () => { official = false; render(); }),
             toggle('Offisiell', official, () => { official = true; render(); })),
             mine ? label('Vis vakter for', select([['', 'Velg medarbeider'], ...plan.people], person, value => { person = value; render(); }))
                 : button('Eksporter PDF · 6 uker', exportPDF)),
-        spread(row(toggle('1 uke', !sixWeeks, () => changePeriod(false)), toggle('6 uker', sixWeeks, () => changePeriod(true))),
-            row(button('‹ Forrige', () => stepPeriod(-1)), button('I dag', () => navigate(today())),
-                button('Neste ›', () => stepPeriod(1)), picker)),
+        periodControls(week, sixWeeks, changePeriod, stepPeriod, navigate),
         el('div', 'stack tight', el('h1', '', `${format(week, {day: 'numeric', month: 'short'})} – ${format(week + (sixWeeks ? 41 : 6))}`),
             !sixWeeks && muted(weekLabel(week))),
         el('p', official ? 'scope official' : 'scope internal', official
@@ -313,17 +320,23 @@ function weekList(monday, mine) {
             shifts(items, swapSelection ? shift => swapShift(day, shift) : null), edit));
     }
     if (!list.childElementCount) list.append(el('p', 'day', person ? 'Ingen vakter denne uken.' : 'Velg medarbeider.'));
+    swipeWeeks(list, direction => {
+        stepPeriod(direction);
+        if (sixWeeks) $('.overview').previousElementSibling.scrollIntoView();
+    });
+    return list;
+}
+
+function swipeWeeks(list, step) {
     let start;
-    list.ontouchstart = event => { start = event.touches.length === 1 ? event.touches[0] : null; };
-    list.ontouchend = event => {
+    list.addEventListener('touchstart', event => {
+        start = event.touches.length === 1 && !event.target.closest('.editing-day') ? event.touches[0] : null;
+    }, {passive: true});
+    list.addEventListener('touchend', event => {
         if (!start || busy) return;
         const end = event.changedTouches[0], dx = end.clientX - start.clientX;
-        if (Math.abs(dx) > Math.max(70, 2 * Math.abs(end.clientY - start.clientY))) {
-            stepPeriod(-Math.sign(dx));
-            if (sixWeeks) $('.overview').previousElementSibling.scrollIntoView();
-        }
-    };
-    return list;
+        if (Math.abs(dx) > Math.max(70, 2 * Math.abs(end.clientY - start.clientY))) step(-Math.sign(dx));
+    }, {passive: true});
 }
 
 function render() {
@@ -543,15 +556,15 @@ function swapParties() {
     return [...names].sort((a, b) => Number(!a) - Number(!b));
 }
 
-function selectableShift(day, shift, selection, redraw) {
+function selectableShift(day, shift, selection, redraw, displayDay = day) {
     const key = `${day}:${shift.id}`, chosen = selection.has(key);
     const b = toggle('', chosen, () => {
         if (chosen) selection.delete(key);
         else selection.set(key, {day, shift});
         redraw();
-        document.getElementById(key).focus({preventScroll: true});
+        document.getElementById(b.id)?.focus({preventScroll: true});
     });
-    b.id = key;
+    b.id = `${displayDay}:${shift.id}`;
     return b;
 }
 
@@ -669,32 +682,49 @@ function rotations() {
 function editDraft(draft, existing) {
     const name = input('text', draft.name, value => { draft.name = value; });
     name.required = true;
-    const start = dateInput(draft.start, day => { draft.start = day; });
+    const start = dateInput(draft.start, day => { draft.start = day; jump(day); });
     const calendar = stack();
+    calendar.classList.add('draft-calendar');
     let selection = null;
-    let index = 0;
+    let expanded = true;
+    let first = monday(draft.start);
+    function jump(day) {
+        first = periodStart(day, draft, expanded);
+        draw();
+    }
+    function step(direction) {
+        first += direction * (expanded ? 42 : 7);
+        draw();
+        dialog.scrollTop = 0;
+    }
+    function changeSpan(expand) {
+        if (expand === expanded) return;
+        expanded = expand;
+        jump(!expand && today() >= first && today() < first + 42 ? today() : first);
+    }
     function draw() {
         const weeks = draft.days.length / 7;
+        const index = slot(draft, first) / 7;
         const selector = select(Array.from({length: weeks}, (_, i) => [i, `Uke ${i + 1} av ${weeks}`]), index, value => {
-            index = Number(value);
-            draw();
+            expanded = false;
+            jump(first + (Number(value) - index) * 7);
         });
+        selector.oninput = event => event.stopPropagation();
         const controls = row(label('Turnusuke', selector));
         if (!selection && weeks < 52) controls.append(button('+ Uke', () => {
             draft.days.push(...Array.from({length: 7}, () => []));
             dirty = true;
-            index = weeks;
-            draw();
+            jump(monday(draft.start) + weeks * 7);
         }));
         if (!selection && weeks > 1) controls.append(button('Fjern siste uke', () => {
             if (!confirm(`Slett uke ${weeks} fra utkastet?`)) return;
             draft.days.splice(-7);
             dirty = true;
-            index = Math.min(index, weeks - 2);
-            draw();
+            jump(monday(draft.start) + Math.min(index, weeks - 2) * 7);
         }));
         if (!selection) controls.append(button('Erstatt assistent', () => { selection = new Map(); draw(); }));
-        calendar.replaceChildren(controls);
+        calendar.replaceChildren(periodControls(first, expanded, changeSpan, step, jump), controls,
+            muted('Forhåndsvisning av utkast. Endringer gjelder samme turnusuke hver gang den gjentas.'));
         actions.hidden = !!selection;
         if (selection) {
             const finish = () => { selection = null; draw(); };
@@ -707,18 +737,27 @@ function editDraft(draft, existing) {
                 finish();
             }, true));
         }
-        for (let day = index * 7; day < index * 7 + 7; day++) {
-            const items = draft.days[day];
-            const line = stack();
-            function summary() {
-                line.replaceChildren(spread(el('h3', '', weekday(day)), !selection && button('Rediger vakter', () => {
-                    line.replaceChildren(heading(weekday(day)), shiftEditor(items),
-                        button('Ferdig med dagen', () => { validate(items); summary(); }));
-                })), shifts(items, selection ? shift => selectableShift(day, shift, selection, draw) : null));
-            }
-            summary();
-            calendar.append(line);
+        for (let from = first; from < first + (expanded ? 42 : 7); from += 7) {
+            const list = el('section', expanded ? 'week box grid overview' : 'week box stack');
+            swipeWeeks(list, step);
+            calendar.append(heading(`Turnusuke ${slot(draft, from) / 7 + 1} av ${weeks} · ${format(from)} – ${format(from + 6)}`), list);
+            for (let date = from; date < from + 7; date++) list.append(draftDay(date));
         }
+    }
+    function draftDay(date) {
+        const day = slot(draft, date);
+        const items = draft.days[day];
+        const title = format(date, {weekday: expanded ? 'short' : 'long', day: 'numeric', month: 'short'});
+        const line = el('article', `day${expanded ? ' stack' : ''}${date === today() ? ' today' : ''}`);
+        const edit = button(expanded ? 'Rediger' : 'Rediger vakter', () => {
+            line.classList.add('stack', 'editing-day');
+            line.replaceChildren(heading(title), shiftEditor(items),
+                button('Ferdig med dagen', () => { validate(items); draw(); }));
+        });
+        if (selection) edit.classList.add('reserved');
+        line.append(el('strong', '', title),
+            shifts(items, selection ? shift => selectableShift(day, shift, selection, draw, date) : null), edit);
+        return line;
     }
     function saveDraft(publish) {
         validate(draft.days.flat());

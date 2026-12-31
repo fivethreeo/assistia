@@ -99,6 +99,9 @@ button.shift[aria-pressed=true] { background: #d7f2ec; box-shadow: 0 0 0 2px var
 .overview .day > button { margin-top: auto; }
 .overview .day:only-child { grid-column: 1 / -1; }
 dialog { width: min(94vw, 48rem); max-height: 90dvh; padding-block-start: 0; }
+dialog:has(.draft-calendar) { width: min(96vw, 74rem); }
+.draft-calendar .editing-day { grid-column: 1 / -1; align-items: stretch; }
+.draft-calendar .editing-day .grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr)); }
 dialog::backdrop { background: #0e273a80; }
 dialog header { position: sticky; top: 0; background: white; padding-block: 1rem; z-index: 1; }
 dialog header h2 { flex: 1; }
