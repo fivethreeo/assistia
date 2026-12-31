@@ -61,10 +61,12 @@ private fun Entry(store: Store, original: String?, type: ShiftType?, close: () -
     var name by remember { mutableStateOf(type?.name ?: original.orEmpty()) }
     var code by remember { mutableStateOf(type?.code.orEmpty()) }
     var night by remember { mutableStateOf(type?.night ?: false) }
+    var start by remember { mutableIntStateOf(type?.start ?: 600) }
+    var end by remember { mutableIntStateOf(type?.end ?: 1320) }
     val colors = listOf("Blå", "Grønn", "Gul", "Rød", "Lilla", "Turkis", "Oransje", "Rosa")
     var color by remember { mutableIntStateOf(plan.colors?.get(original.orEmpty()) ?: (plan.people.size % colors.size)) }
     var confirm by remember { mutableStateOf(false) }
-    val valid = name.isNotBlank() && if (type != null) code.isNotBlank() && plan.types.none {
+    val valid = name.isNotBlank() && if (type != null) start != end && code.isNotBlank() && plan.types.none {
         it != type && it.code.equals(code.trim(), true)
     } else plan.people.none { it != original && it.equals(name.trim(), true) }
     val canDelete = if (type == null) !original.isNullOrEmpty() else {
@@ -75,14 +77,25 @@ private fun Entry(store: Store, original: String?, type: ShiftType?, close: () -
     fun save(delete: Boolean) {
         val next = Edit(if (type == null) "person" else "type",
             original = (type?.code ?: original)?.takeIf { it.isNotEmpty() },
-            name = name.trim(), code = code.trim(), night = night, delete = delete, color = if (type == null) color else null)
+            name = name.trim(), code = code.trim(), night = night, delete = delete, color = if (type == null) color else null,
+            start = type?.let { start }, end = type?.let { end })
         store.save(next, close)
     }
     Panel(if (type == null) "Medarbeider" else "Vakttype", close) {
         OutlinedTextField(name, { name = it }, label = { Text("Navn") })
         if (type != null) {
             OutlinedTextField(code, { code = it.uppercase() }, label = { Text("Kode") })
-            FilterChip(night, { night = !night }, { Text(if (night) "Natt" else "Dag") })
+            FilterChip(night, {
+                if (start == (if (night) 1320 else 600) && end == (if (night) 600 else 1320)) {
+                    start = if (night) 600 else 1320
+                    end = if (night) 1320 else 600
+                }
+                night = !night
+            }, { Text(if (night) "Natt" else "Dag") })
+            TimeButton("Fra", start) { start = it }
+            TimeButton("Til", end) { end = it }
+            Text(if (start == end) "Start og slutt må være ulike."
+                else "Tidene gjelder bare nye vakter. Slutt før start betyr neste dag.")
         } else {
             Choice("Endringsfarge i PDF: ${colors[color]}", colors) { color = it }
         }

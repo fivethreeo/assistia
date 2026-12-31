@@ -16,6 +16,8 @@ struct ScheduleEdit: Encodable {
     var night: Bool?
     var delete: Bool?
     var color: Int?
+    var start: Int?
+    var end: Int?
 }
 
 struct SharedSchedule: Decodable {

@@ -67,4 +67,14 @@ applyChange($plan, (object)['kind' => 'decision', 'id' => $swap->id, 'approve' =
 verify(official($plan, 0) == [$day[0], $night] && working($plan, 0) == [$internal, $night]);
 verify(official($plan, 42) == $day && $plan->requests[1]->official);
 verify(mergeShifts(official($plan, 0), working($plan, 0), [$night]) === null);
+$snapshot = json_encode([$plan->base, $plan->exceptions, $plan->internalDays, $plan->requests]);
+$edit = (object)['kind' => 'type', 'original' => 'DV', 'name' => 'Dag', 'code' => 'DV', 'night' => false,
+    'start' => 465, 'end' => 945];
+applyChange($plan, $edit);
+verify($plan->types[0]->start === 465 && $plan->types[0]->end === 945);
+verify(json_encode([$plan->base, $plan->exceptions, $plan->internalDays, $plan->requests]) === $snapshot);
+unset($edit->start, $edit->end);
+applyChange($plan, $edit);
+verify($plan->types[0]->start === 465 && $plan->types[0]->end === 945);
+verify(!validTimes((object)['start' => 0, 'end' => 0]) && !validTimes((object)['start' => 1440, 'end' => 60]));
 echo "Schedule commands passed.\n";

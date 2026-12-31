@@ -331,7 +331,7 @@ fun ShiftList(plan: Plan, shifts: List<Shift>, scope: String = "Utkast · ikke p
 }
 
 @Composable
-private fun TimeButton(title: String, time: Int, select: (Int) -> Unit) {
+fun TimeButton(title: String, time: Int, select: (Int) -> Unit) {
     val context = LocalContext.current
     OutlinedButton(onClick = {
         TimePickerDialog(context, { _, h, m -> select(h * 60 + m) }, time / 60, time % 60, true).show()
@@ -348,11 +348,11 @@ private fun ShiftEditor(plan: Plan, initial: Shift, existing: Boolean, scope: St
     val parts = if (split) shift.split(cut, first, second) else listOf(shift)
     Panel("Vakt", close) {
         Text(scope, fontWeight = FontWeight.Bold)
-        Choice(shift.code, plan.types.map { "${it.code} · ${it.name}" }) { i ->
-            val defaults = plan.types.first { it.code == shift.code }.shift()
+        Choice(shift.code, plan.types.map { "${it.code} · ${it.name} · ${it.shift().hours()}" }) { i ->
+            val defaults = plan.types.first { it.code == shift.code }
             val type = plan.types[i]
-            shift = if (!shift.nextDay && shift.start == defaults.start && shift.end == defaults.end)
-                type.shift().copy(id = shift.id, person = shift.person) else shift.copy(code = type.code)
+            shift = if (!shift.nextDay && shift.splitFrom == null && shift.start == defaults.start && shift.end == defaults.end)
+                shift.copy(code = type.code, start = type.start, end = type.end) else shift.copy(code = type.code)
         }
         if (!split) Choice(shift.person ?: "Ledig", listOf("Ledig") + plan.people) {
             shift = shift.copy(person = plan.people.getOrNull(it - 1))

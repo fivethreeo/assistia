@@ -22,6 +22,12 @@ function validDay($day): bool {
     return is_int($day) && abs($day) <= 365000;
 }
 
+function validTimes(object $item): bool {
+    return is_int($item->start ?? null) && is_int($item->end ?? null)
+        && min($item->start, $item->end) >= 0 && max($item->start, $item->end) < 1440
+        && $item->start !== $item->end;
+}
+
 function validateShifts($shifts, object $plan): void {
     check(is_array($shifts) && count($shifts) <= 100);
     $ids = [];
@@ -33,9 +39,7 @@ function validateShifts($shifts, object $plan): void {
             && !isset($ids[$shift->id]) && in_array($shift->code ?? null, array_column($plan->types, 'code'), true)
             && (!isset($shift->person) || in_array($shift->person, $plan->people, true))
             && is_bool($shift->nextDay ?? null)
-            && is_int($shift->start ?? null) && is_int($shift->end ?? null)
-            && min($shift->start, $shift->end) >= 0 && max($shift->start, $shift->end) < 1440
-            && $shift->start !== $shift->end);
+            && validTimes($shift));
         $ids[$shift->id] = true;
     }
 }
@@ -47,7 +51,8 @@ function validatePlan($plan): void {
         && is_object($plan->exceptions ?? null) && is_object($plan->internalDays ?? null));
     foreach ($plan->people as $name) check(is_string($name) && trim($name) !== '');
     foreach ($plan->types as $type) {
-        check(is_string($type->code ?? null) && is_string($type->name ?? null) && is_bool($type->night ?? null));
+        check(is_string($type->code ?? null) && is_string($type->name ?? null) && is_bool($type->night ?? null)
+            && validTimes($type));
     }
     foreach ([$plan->base, ...$plan->scheduled, ...$plan->drafts] as $rotation) {
         check(is_array($rotation->days ?? null) && count($rotation->days) >= 7
@@ -176,6 +181,7 @@ try {
     }
     $row = $db->query('SELECT * FROM assistia_schedule WHERE id=1')->fetch();
     $plan = json_decode($row->plan, false, 64, JSON_THROW_ON_ERROR);
+    foreach ($plan->types as $type) defaultTypeTimes($type);
     $revision = (int)$row->revision;
     $plan->colors = assistantColors($plan);
     if ($action === 'pdf') {

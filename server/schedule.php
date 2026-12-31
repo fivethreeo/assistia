@@ -1,6 +1,11 @@
 <?php
 declare(strict_types=1);
 
+function defaultTypeTimes(object $type): void {
+    $type->start ??= $type->night ? 1320 : 600;
+    $type->end ??= $type->night ? 600 : 1320;
+}
+
 function assistantColors(object $plan): object {
     $colors = $plan->colors ?? new stdClass();
     foreach ($plan->people as $index => $name) $colors->{$name} ??= $index % 8;
@@ -154,10 +159,23 @@ function editEntry(object $plan, object $change): void {
         if (!$delete) $plan->people[] = $new;
         sort($plan->people);
     } else {
-        $plan->types = array_values(array_filter($plan->types, fn($type) => $type->code !== $old));
-        if (!$delete) {
+        $index = $old === null ? count($plan->types) : array_search($old, $existing, true);
+        if ($delete) {
+            array_splice($plan->types, $index, 1);
+        } else {
             check(is_bool($change->night ?? null));
-            $plan->types[] = (object)['code' => $new, 'name' => $name, 'night' => $change->night];
+            $type = (object)['code' => $new, 'name' => $name, 'night' => $change->night];
+            if (property_exists($change, 'start') || property_exists($change, 'end')) {
+                check(validTimes($change));
+                $type->start = $change->start;
+                $type->end = $change->end;
+            } elseif ($old !== null) {
+                // Older clients send only the name, code and day/night classification.
+                $type->start = $plan->types[$index]->start ?? null;
+                $type->end = $plan->types[$index]->end ?? null;
+            }
+            defaultTypeTimes($type);
+            $plan->types[$index] = $type;
         }
         check(count($plan->types) > 0);
     }

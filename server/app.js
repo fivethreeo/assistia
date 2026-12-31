@@ -312,10 +312,13 @@ function shiftEditor(items) {
     function draw() {
         list.replaceChildren();
         items.forEach((s, index) => {
-            const type = select(plan.types.map(t => [t.code, `${t.code} · ${t.name}`]), s.code, code => {
-                const defaults = c => plan.types.find(t => t.code === c).night ? [1320, 600] : [600, 1320];
-                const [start, end] = defaults(s.code);
-                if (!s.nextDay && s.start === start && s.end === end) [s.start, s.end] = defaults(code);
+            const type = select(plan.types.map(t => [t.code, `${t.code} · ${t.name} · ${hours(t)}`]), s.code, code => {
+                const previous = plan.types.find(t => t.code === s.code);
+                const next = plan.types.find(t => t.code === code);
+                if (!s.nextDay && !s.splitFrom && s.start === previous.start && s.end === previous.end) {
+                    s.start = next.start;
+                    s.end = next.end;
+                }
                 s.code = code;
                 draw();
             });
@@ -354,7 +357,7 @@ function shiftEditor(items) {
         if (!items.length) list.append(muted('Ingen vakter'));
         list.append(row(button('+ Legg til vakt', () => {
             const t = plan.types[0];
-            items.push({id: uid(), code: t.code, start: t.night ? 1320 : 600, end: t.night ? 600 : 1320, nextDay: false});
+            items.push({id: uid(), code: t.code, start: t.start, end: t.end, nextDay: false});
             dirty = true;
             draw();
         })));
@@ -578,7 +581,7 @@ function settings() {
     }
     const types = box(spread(heading('Vakttyper'), button('+ Ny vakttype', () => entry('type'))));
     for (const t of plan.types) {
-        types.append(spread(stack(el('strong', '', `${t.code} · ${t.name}`), muted(t.night ? 'Natt' : 'Dag')),
+        types.append(spread(stack(el('strong', '', `${t.code} · ${t.name}`), muted(`${t.night ? 'Natt' : 'Dag'} · ${hours(t)}`)),
             button('Rediger', () => entry('type', t.code))));
     }
     view.append(people, types);
@@ -590,12 +593,27 @@ function entry(kind, original = null) {
     const name = input('text', isPerson ? original || '' : type?.name || '');
     const code = input('text', type?.code || '');
     let night = type?.night ?? false;
+    const times = {start: type?.start ?? 600, end: type?.end ?? 1320};
+    const controls = grid();
+    function drawTimes() {
+        controls.replaceChildren(timeField('Fra', times.start, v => { times.start = v; }),
+            timeField('Til', times.end, v => { times.end = v; }));
+    }
+    if (!isPerson) drawTimes();
     let color = plan.colors[original] ?? plan.people.length % colors.length;
     const fields = isPerson ? label('Endringsfarge i PDF', select(colors.map((c, i) => [i, c]), color, v => { color = Number(v); }))
-        : stack(label('Kode', code), check('Natt', night, v => { night = v; }));
+        : stack(label('Kode', code), check('Natt', night, v => {
+            if (times.start === (night ? 1320 : 600) && times.end === (night ? 600 : 1320)) {
+                [times.start, times.end] = [times.end, times.start];
+                drawTimes();
+            }
+            night = v;
+        }), controls, muted('Tidene gjelder bare nye vakter. Slutt før start betyr neste dag.'));
     const actions = row(button('Lagre', () => {
         if (!name.value.trim() || (!isPerson && !code.value.trim())) throw Error('Fyll ut alle feltene.');
-        return change({kind, original, name: name.value.trim(), code: code.value.trim().toUpperCase(), night, color, delete: false});
+        if (!isPerson) validate([times]);
+        return change({kind, original, name: name.value.trim(), code: code.value.trim().toUpperCase(), night, color,
+            ...(!isPerson && times), delete: false});
     }, 'primary'));
     if (original) actions.append(button('Slett', () => {
         if (confirm(isPerson ? `Slette ${original} og kontoen? Alle vaktene blir ledige.` : `Slette vakttypen ${original}?`)) {

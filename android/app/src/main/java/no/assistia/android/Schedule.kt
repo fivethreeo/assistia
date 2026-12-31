@@ -15,8 +15,9 @@ fun label(day: Int, pattern: String = "EEEE d. MMM yyyy"): String =
 fun clock(minutes: Int) = "%02d:%02d".format(Locale.ROOT, minutes / 60, minutes % 60)
 fun uid() = UUID.randomUUID().toString().uppercase(Locale.ROOT)
 
-data class ShiftType(val code: String, val name: String, val night: Boolean) {
-    fun shift() = Shift(code = code, start = if (night) 1320 else 600, end = if (night) 600 else 1320)
+data class ShiftType(val code: String, val name: String, val night: Boolean,
+                     val start: Int = if (night) 1320 else 600, val end: Int = if (night) 600 else 1320) {
+    fun shift() = Shift(code = code, start = start, end = end)
 }
 
 data class Shift(

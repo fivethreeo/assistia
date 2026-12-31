@@ -100,7 +100,7 @@ struct SettingsView: View {
                     Section("Vakttyper") {
                         ForEach(store.plan.types) { type in
                             Button { editor = .type(type) } label: {
-                                Label("\(type.code) · \(type.name)", systemImage: type.night ? "moon.fill" : "sun.max.fill")
+                                Label("\(type.code) · \(type.name) · \(type.newShift().hours)", systemImage: type.night ? "moon.fill" : "sun.max.fill")
                             }
                         }
                         Button { editor = .type(nil) } label: {
@@ -224,6 +224,8 @@ struct EntryEditor: View {
     @State private var name: String
     @State private var code = ""
     @State private var night = false
+    @State private var start = 600
+    @State private var end = 1320
     @State private var color = 0
     private let colors = ["Blå", "Grønn", "Gul", "Rød", "Lilla", "Turkis", "Oransje", "Rosa"]
     @State private var confirm = false
@@ -241,6 +243,8 @@ struct EntryEditor: View {
         _name = State(initialValue: type?.name ?? "")
         _code = State(initialValue: type?.code ?? "")
         _night = State(initialValue: type?.night ?? false)
+        _start = State(initialValue: type?.start ?? 600)
+        _end = State(initialValue: type?.end ?? 1320)
     }
 
     private var title: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
@@ -270,6 +274,14 @@ struct EntryEditor: View {
                     if isType {
                         TextField("Kode", text: $code).textInputAutocapitalization(.characters)
                         Toggle("Natt", isOn: $night)
+                            .onChange(of: night) { old, new in
+                                if start == (old ? 1320 : 600) && end == (old ? 600 : 1320) {
+                                    start = new ? 1320 : 600
+                                    end = new ? 600 : 1320
+                                }
+                            }
+                        ShiftTimePicker(title: "Fra", minutes: $start)
+                        ShiftTimePicker(title: "Til", minutes: $end)
                     } else {
                         Picker("Endringsfarge i PDF", selection: $color) {
                             ForEach(colors.indices, id: \.self) { Text(colors[$0]).tag($0) }
@@ -278,6 +290,9 @@ struct EntryEditor: View {
                 } footer: {
                     if duplicate {
                         Text(isType ? "Koden er i bruk." : "Navnet er i bruk.").foregroundStyle(.red)
+                    } else if isType {
+                        if start == end { Text("Start og slutt må være ulike.").foregroundStyle(.red) }
+                        else { Text("Tidene gjelder bare nye vakter. Slutt før start betyr neste dag.") }
                     } else if original != nil {
                         Text("Endringer gjelder både fast turnus og datoendringer.")
                     }
@@ -301,7 +316,7 @@ struct EntryEditor: View {
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Lagre") { save(delete: false) }
-                        .disabled(title.isEmpty || key.isEmpty || duplicate)
+                        .disabled(title.isEmpty || key.isEmpty || duplicate || (isType && start == end))
                 }
             }
             .confirmationDialog(isType ? "Slette vakttypen?" : "Slette medarbeideren og kontoen? Alle vaktene blir ledige.",
@@ -314,7 +329,8 @@ struct EntryEditor: View {
 
     private func save(delete: Bool) {
         let next = ScheduleEdit(kind: isType ? "type" : "person", original: original,
-                                name: title, code: key, night: night, delete: delete, color: isType ? nil : color)
+                                name: title, code: key, night: night, delete: delete, color: isType ? nil : color,
+                                start: isType ? start : nil, end: isType ? end : nil)
         Task {
             if await store.save(next) {
                 if !isType && store.person == original { store.person = delete ? "" : title }

@@ -37,10 +37,20 @@ struct ShiftType: Codable, Equatable, Identifiable {
     var code: String
     var name: String
     var night: Bool
+    var start: Int
+    var end: Int
     var id: String { code }
 
+    init(code: String, name: String, night: Bool, start: Int? = nil, end: Int? = nil) {
+        self.code = code
+        self.name = name
+        self.night = night
+        self.start = start ?? (night ? 1320 : 600)
+        self.end = end ?? (night ? 600 : 1320)
+    }
+
     func newShift(person: String? = nil) -> Shift {
-        Shift(code: code, person: person, start: night ? 1320 : 600, end: night ? 600 : 1320)
+        Shift(code: code, person: person, start: start, end: end)
     }
 }
 
@@ -54,11 +64,9 @@ struct Shift: Codable, Identifiable, Equatable {
     var splitFrom: UUID?
 
     mutating func changeType(from old: ShiftType, to new: ShiftType) {
-        let previous = old.newShift()
-        if !nextDay && start == previous.start && end == previous.end {
-            let defaults = new.newShift()
-            start = defaults.start
-            end = defaults.end
+        if !nextDay && splitFrom == nil && start == old.start && end == old.end {
+            start = new.start
+            end = new.end
         }
         code = new.code
     }

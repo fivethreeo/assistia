@@ -775,27 +775,37 @@
     {
       "code": "DV",
       "name": "Dag",
-      "night": false
+      "night": false,
+      "start": 600,
+      "end": 1320
     },
     {
       "code": "DVH",
       "name": "Dag helg",
-      "night": false
+      "night": false,
+      "start": 600,
+      "end": 1320
     },
     {
       "code": "NV",
       "name": "Natt",
-      "night": true
+      "night": true,
+      "start": 1320,
+      "end": 600
     },
     {
       "code": "NVH",
       "name": "Natt helg",
-      "night": true
+      "night": true,
+      "start": 1320,
+      "end": 600
     },
     {
       "code": "NVS",
       "name": "Natt søndag",
-      "night": true
+      "night": true,
+      "start": 1320,
+      "end": 600
     }
   ]
 }

@@ -2,6 +2,16 @@ import XCTest
 @testable import Assistia
 
 final class ScheduleTests: XCTestCase {
+    func testTypeTimesOnlyApplyToNewShifts() throws {
+        var type = ShiftType(code: "DV", name: "Dag", night: false)
+        let existing = type.newShift()
+        type.start = 465
+        type.end = 945
+        let saved = try JSONDecoder().decode(ShiftType.self, from: JSONEncoder().encode(type))
+        XCTAssertEqual(saved.newShift().hours, "07:45–15:45")
+        XCTAssertEqual(existing.hours, "10:00–22:00")
+    }
+
     func testDefaultTimesAndTypeChanges() {
         let plan = Schedule.printed()
         for shifts in plan.base.days {

@@ -159,14 +159,14 @@ struct ShiftEditor: View {
                         }
                     )) {
                         ForEach(store.plan.types) { type in
-                            Text("\(type.code) · \(type.name)").tag(type.code)
+                            Text("\(type.code) · \(type.name) · \(type.newShift().hours)").tag(type.code)
                         }
                     }
                     if !splitting { personPicker("Medarbeider", $shift.person) }
                 }
                 Section {
-                    timePicker("Fra", $shift.start)
-                    timePicker("Til", $shift.end)
+                    ShiftTimePicker(title: "Fra", minutes: $shift.start)
+                    ShiftTimePicker(title: "Til", minutes: $shift.end)
                     Toggle("Starter neste dag", isOn: $shift.nextDay)
                 } footer: {
                     Text("Slutt før start betyr at vakten går over midnatt.")
@@ -181,7 +181,7 @@ struct ShiftEditor: View {
                             }
                         }
                     if splitting {
-                        timePicker("Bytte", $cut)
+                        ShiftTimePicker(title: "Bytte", minutes: $cut)
                         personPicker("Første del · \(Shift.clock(shift.start))–\(Shift.clock(cut))", $first)
                         personPicker("Andre del · \(Shift.clock(cut))–\(Shift.clock(shift.end))", $second)
                     }
@@ -220,7 +220,13 @@ struct ShiftEditor: View {
         }
     }
 
-    private func timePicker(_ title: String, _ minutes: Binding<Int>) -> some View {
+}
+
+struct ShiftTimePicker: View {
+    let title: String
+    let minutes: Binding<Int>
+
+    var body: some View {
         LabeledContent(title) {
             HStack(spacing: 0) {
                 Picker("\(title) · time", selection: Binding(

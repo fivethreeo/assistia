@@ -9,6 +9,13 @@ class ScheduleTest {
     private val gson = Gson()
     private val plan = gson.fromJson(File("../../server/seed.json").readText(), Plan::class.java)
 
+    @Test fun newShiftUsesSavedTypeTimesWithoutChangingRoster() {
+        val type = plan.types.first().copy(start = 465, end = 945)
+        val saved = gson.fromJson(gson.toJson(plan.copy(types = listOf(type))), Plan::class.java)
+        assertEquals("07:45–15:45", saved.types.first().shift().hours())
+        assertEquals("10:00–22:00", saved.official(0).first().hours())
+    }
+
     @Test fun overnightApprovalSurvivesSyncAndLeavesOfficialUntouched() {
         val original = plan.official(-1)
         val night = original.last()
