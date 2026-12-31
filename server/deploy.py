@@ -23,7 +23,7 @@ def install(initial):
         data = (root / "server" / name).read_bytes()
         json.loads(data)
         remote(f"set -eu; umask 077; cd assistia-private; cat > {name}.new; mv {name}.new {name}", data)
-    for name in ["db.php", "manage.php", "invitations.php", "api.php", "index.php"]:
+    for name in ["db.php", "manage.php", "invitations.php", "schedule.php", "api.php", "index.php"]:
         remote(f"set -eu; umask 077; cd assistia-private; cat > {name}.new; "
                f"php -l {name}.new; mv {name}.new {name}", (root / "server" / name).read_bytes())
         if name == "manage.php":
@@ -34,7 +34,7 @@ def install(initial):
         password_file = directory / "admin-password"
         if password_file.exists():
             raise SystemExit("Admin already initialized; deploy without --init")
-        plan = json.loads((root / "android/app/src/main/assets/demo.json").read_text())
+        plan = json.loads((root / "server/seed.json").read_text())
         names = json.loads((root / "Assistia/LocalRoster.json").read_text())
         plan["people"] = sorted(names[name] for name in plan["people"])
         for day in plan["base"]["days"]:

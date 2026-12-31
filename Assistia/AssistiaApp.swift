@@ -2,41 +2,21 @@ import SwiftUI
 
 @MainActor @Observable
 final class Store {
-    private let service: any ScheduleService
-    private(set) var plan = Schedule.printed()
-    private(set) var ready = false
+    var plan: Schedule { shared?.plan ?? .empty }
     private(set) var saving = false
     private(set) var shared: SharedSchedule?
     var editingSchedule = false
     private(set) var syncPaused = false
     var failure: String?
     var invitation: InvitationLink?
-    var admin = false
+    var admin: Bool { shared?.admin == true }
     var official = false
     var week = Days.monday(Days.number(.now))
-    var person = UserDefaults.standard.string(forKey: "person") ?? "" {
-        didSet { if shared == nil { UserDefaults.standard.set(person, forKey: "person") } }
-    }
-
-    init(service: any ScheduleService = MockServer()) {
-        self.service = service
-    }
-
-    func load() async {
-        failure = nil
-        do {
-            plan = try await service.load()
-            ready = true
-        } catch {
-            failure = error.localizedDescription
-        }
-    }
+    var person = ""
 
     private func apply(_ session: SharedSchedule) {
         syncPaused = false
         shared = session
-        plan = session.plan
-        admin = session.admin
         person = plan.people.contains(person) ? person : (session.employee ?? "")
     }
 
@@ -79,39 +59,28 @@ final class Store {
         defer { saving = false }
         shared = nil
         syncPaused = false
-        admin = false
-        plan = .printed()
-        person = UserDefaults.standard.string(forKey: "person") ?? ""
-        await load()
+        person = ""
+        editingSchedule = false
         await previous.logout()
     }
 
-    func save(_ next: Schedule) async -> Bool {
+    func save(_ change: ScheduleEdit) async -> Bool {
         guard admin else { return false }
-        var validated = next
-        validated.reconcile()
-        return await persist(validated)
+        return await persist(change: change)
     }
 
     func submit(author: String, note: String, changes: [Int: [Shift]]) async -> Bool {
-        var next = plan
-        next.propose(author: author, note: note, changes: changes)
-        guard next.requests.count > plan.requests.count else { return false }
-        return await persist(next, proposal: next.requests.last)
+        guard plan.people.contains(author), !changes.isEmpty else { return false }
+        return await persist(proposal: ChangeRequest(author: author, note: note, before: [:], after: changes))
     }
 
-    private func persist(_ next: Schedule, proposal: ChangeRequest? = nil) async -> Bool {
-        guard !saving else { return false }
+    private func persist(change: ScheduleEdit? = nil, proposal: ChangeRequest? = nil) async -> Bool {
+        guard !saving, let shared else { return false }
         saving = true
         defer { saving = false }
         do {
-            if let shared {
-                let session = try await shared.sync(plan: proposal == nil ? next : nil, proposal: proposal)
-                apply(session)
-            } else {
-                try await service.save(next)
-                plan = next
-            }
+            let session = try await shared.sync(change: change, proposal: proposal)
+            apply(session)
             return true
         } catch {
             failure = error.localizedDescription
@@ -128,7 +97,7 @@ struct AssistiaApp: App {
     var body: some Scene {
         WindowGroup {
             Group {
-                if store.ready {
+                if store.shared != nil {
                     TabView {
                         WeekView(mine: false)
                             .tabItem { Label("Turnus", systemImage: "calendar") }
@@ -140,16 +109,8 @@ struct AssistiaApp: App {
                         SettingsView()
                             .tabItem { Label("Innstillinger", systemImage: "gearshape") }
                     }
-                } else if let failure = store.failure {
-                    ContentUnavailableView {
-                        Label("Kan ikke lese turnusen", systemImage: "exclamationmark.triangle")
-                    } description: {
-                        Text(failure)
-                    } actions: {
-                        Button("Prøv igjen") { Task { await store.load() } }
-                    }
                 } else {
-                    ProgressView()
+                    SettingsView()
                 }
             }
             .onContinueUserActivity(NSUserActivityTypeBrowsingWeb) { activity in
@@ -162,7 +123,6 @@ struct AssistiaApp: App {
             .environment(store)
             .environment(\.locale, Locale(identifier: "nb_NO"))
             .tint(Color.teal)
-            .task { if !store.ready { await store.load() } }
             .task(id: phase == .active && store.shared != nil && !store.editingSchedule) {
                 guard phase == .active, store.shared != nil, !store.editingSchedule else { return }
                 while !Task.isCancelled {
@@ -287,7 +247,7 @@ struct WeekView: View {
                     .id(store.week)
                 }
             }
-            .navigationTitle(mine ? "Mine vakter" : (store.shared == nil ? "Turnus · Demo" : "Turnus"))
+            .navigationTitle(mine ? "Mine vakter" : "Turnus")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {

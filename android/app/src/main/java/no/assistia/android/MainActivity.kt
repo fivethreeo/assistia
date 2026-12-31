@@ -81,7 +81,16 @@ private fun Assistia(store: Store) {
     var week by remember { mutableIntStateOf(monday(today())) }
     var official by remember { mutableStateOf(false) }
     val tabs = listOf("Turnus", "Mine", "Bytter", "Innstillinger")
-    Scaffold(bottomBar = {
+    if (!store.online) {
+        Surface(Modifier.fillMaxSize()) {
+            Column(Modifier.safeDrawingPadding().imePadding().verticalScroll(rememberScrollState()).padding(24.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text("Assistia", style = MaterialTheme.typography.headlineLarge)
+                SignIn(store)
+                if (store.busy) LinearProgressIndicator()
+            }
+        }
+    } else Scaffold(bottomBar = {
         NavigationBar {
             tabs.forEachIndexed { i, title ->
                 NavigationBarItem(selected = tab == i, onClick = { tab = i },
@@ -93,7 +102,7 @@ private fun Assistia(store: Store) {
         Column(Modifier.padding(padding).padding(horizontal = 16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                 Text(tabs[tab], Modifier.weight(1f), style = MaterialTheme.typography.headlineSmall)
-                Text(if (!store.online) "Lokal demo" else if (store.admin) "Administrator" else "Felles",
+                Text(if (store.admin) "Administrator" else "Felles",
                     color = MaterialTheme.colorScheme.primary)
                 if (store.online) TextButton(onClick = store::refresh, enabled = !store.busy) { Text("Oppdater") }
             }
@@ -254,12 +263,10 @@ private fun OfficialEditor(store: Store, day: Int, close: () -> Unit) {
         }
         ShiftList(plan, shifts) { shifts = it }
         Button(enabled = shifts != original && !store.busy, onClick = {
-            val rotation = plan.active(day)
-            store.save(if (repeating) plan.replace(rotation.replace(rotation.slot(day), shifts))
-                else plan.copy(exceptions = plan.exceptions + (day to shifts)), close)
+            store.save(Edit(if (repeating) "template" else "date", day = day, shifts = shifts), close)
         }) { Text("Lagre") }
         if (!repeating && day in plan.exceptions) {
-            TextButton(onClick = { store.save(plan.copy(exceptions = plan.exceptions - day), close) }) {
+            TextButton(onClick = { store.save(Edit("reset", day = day), close) }) {
                 Text("Gjenopprett fast turnus")
             }
         }
@@ -297,8 +304,9 @@ private fun ShiftEditor(plan: Plan, initial: Shift, existing: Boolean, close: ()
     var shift by remember { mutableStateOf(initial) }
     var split by remember { mutableStateOf(false) }
     var cut by remember(shift.start, shift.end) { mutableIntStateOf((shift.start + shift.duration() / 2) % 1440) }
+    var first by remember { mutableStateOf(shift.person) }
     var second by remember { mutableStateOf<String?>(null) }
-    val parts = if (split) shift.split(cut, second) else listOf(shift)
+    val parts = if (split) shift.split(cut, first, second) else listOf(shift)
     Panel("Vakt", close) {
         Choice(shift.code, plan.types.map { "${it.code} · ${it.name}" }) { i ->
             val defaults = plan.types.first { it.code == shift.code }.shift()
@@ -306,16 +314,22 @@ private fun ShiftEditor(plan: Plan, initial: Shift, existing: Boolean, close: ()
             shift = if (!shift.nextDay && shift.start == defaults.start && shift.end == defaults.end)
                 type.shift().copy(id = shift.id, person = shift.person) else shift.copy(code = type.code)
         }
-        Choice(shift.person ?: "Ledig", listOf("Ledig") + plan.people) { shift = shift.copy(person = plan.people.getOrNull(it - 1)) }
+        if (!split) Choice(shift.person ?: "Ledig", listOf("Ledig") + plan.people) {
+            shift = shift.copy(person = plan.people.getOrNull(it - 1))
+        }
         Row {
             TimeButton("Fra", shift.start) { shift = shift.copy(start = it) }
             TimeButton("Til", shift.end) { shift = shift.copy(end = it) }
         }
         FilterChip(shift.nextDay, { shift = shift.copy(nextDay = !shift.nextDay) }, { Text("Starter neste dag") })
-        FilterChip(split, { split = !split }, { Text("Del vakt") })
+        FilterChip(split, {
+            if (!split) { first = shift.person; second = null }
+            split = !split
+        }, { Text("Del vakt") })
         if (split) {
             TimeButton("Bytte", cut) { cut = it }
-            Choice(second ?: "Andre del · ledig", listOf("Ledig") + plan.people) { second = plan.people.getOrNull(it - 1) }
+            Choice("Første del · ${first ?: "Ledig"}", listOf("Ledig") + plan.people) { first = plan.people.getOrNull(it - 1) }
+            Choice("Andre del · ${second ?: "Ledig"}", listOf("Ledig") + plan.people) { second = plan.people.getOrNull(it - 1) }
         }
         if (parts == null || shift.duration() == 0) Text("Sjekk klokkeslettene.")
         else {
@@ -367,8 +381,8 @@ private fun Requests(store: Store) {
                         shifts.forEach { ShiftLine(it, plan) }
                     }
                     if (store.admin && r.status == PENDING) Row {
-                        Button(onClick = { store.save(plan.decide(r, true)) }) { Text("Godkjenn") }
-                        TextButton(onClick = { store.save(plan.decide(r, false)) }) { Text("Avslå") }
+                        Button(onClick = { store.save(Edit("decision", id = r.id, approve = true)) }) { Text("Godkjenn") }
+                        TextButton(onClick = { store.save(Edit("decision", id = r.id, approve = false)) }) { Text("Avslå") }
                     }
                 }
             }

@@ -18,21 +18,10 @@ fun Settings(store: Store) {
     var type by remember { mutableStateOf<ShiftType?>(null) }
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).imePadding(),
         verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (store.online) {
-            Text(store.employee ?: "Felles turnus · Administrator")
-            if (store.admin) InviteEmployee(store)
-            ForgetLogin()
-            OutlinedButton(onClick = store::logout, enabled = !store.busy) { Text("Logg ut") }
-        } else {
-            Text("Felles turnus", fontWeight = FontWeight.Bold)
-            SignIn(store)
-            HorizontalDivider()
-            Text("Demo lagres bare på denne enheten.")
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Switch(store.admin, { store.toggleAdmin() })
-                Text(" Administrator i demo")
-            }
-        }
+        Text(store.employee ?: "Felles turnus · Administrator")
+        if (store.admin) InviteEmployee(store)
+        ForgetLogin()
+        OutlinedButton(onClick = store::logout, enabled = !store.busy) { Text("Logg ut") }
         if (store.admin) {
             Text("Publiserte turnuser", fontWeight = FontWeight.Bold)
             (listOf(plan.base) + plan.scheduled).forEach { rotation ->
@@ -42,7 +31,7 @@ fun Settings(store: Store) {
                         draft = rotation.copy(id = uid(), name = rotation.name + " – kopi", start = today())
                     }) { Text("Kopier til utkast") }
                     if (rotation != plan.base) TextButton(onClick = {
-                        store.save(plan.copy(scheduled = plan.scheduled - rotation, drafts = plan.drafts + rotation))
+                        store.save(Edit("withdraw", id = rotation.id))
                     }) { Text("Til utkast") }
                 }
             }
@@ -81,17 +70,9 @@ private fun Entry(store: Store, original: String?, type: ShiftType?, close: () -
         type.code.isNotBlank() && plan.types.size > 1 && days.none { shifts -> shifts.any { it.code == type.code } }
     }
     fun save(delete: Boolean) {
-        val next = if (type != null) {
-            val new = ShiftType(code.trim(), name.trim(), night)
-            val types = if (delete) plan.types - type else (plan.types - type) + new
-            plan.copy(types = types).editAll { if (it.code == type.code) it.copy(code = new.code) else it }
-        } else {
-            val who = if (delete) null else name.trim()
-            val people = plan.people.filterNot { it == original } + listOfNotNull(who)
-            plan.copy(people = people.sorted()).editAll {
-                if (it.person == original) it.copy(person = who) else it
-            }
-        }
+        val next = Edit(if (type == null) "person" else "type",
+            original = (type?.code ?: original)?.takeIf { it.isNotEmpty() },
+            name = name.trim(), code = code.trim(), night = night, delete = delete)
         store.save(next, close)
     }
     Panel(if (type == null) "Medarbeider" else "Vakttype", close) {
@@ -102,7 +83,7 @@ private fun Entry(store: Store, original: String?, type: ShiftType?, close: () -
         }
         Button(enabled = valid && !store.busy, onClick = { save(false) }) { Text("Lagre") }
         if (canDelete) TextButton(onClick = { if (confirm) save(true) else confirm = true }) {
-            Text(if (confirm) "Bekreft sletting i alle turnuser" else "Slett")
+            Text(if (!confirm) "Slett" else if (type == null) "Bekreft sletting av medarbeider og konto" else "Bekreft sletting")
         }
     }
 }
@@ -140,13 +121,13 @@ private fun Draft(store: Store, initial: Rotation, close: () -> Unit) {
         }
         Text("${item.days.flatten().count { it.person == null }} ledige vakter · ${item.days.count { it.isEmpty() }} tomme dager")
         Button(enabled = item.name.isNotBlank() && !store.busy, onClick = {
-            store.save(plan.copy(drafts = plan.drafts.filterNot { it.id == item.id } + item), close)
+            store.save(Edit("draft", draft = item), close)
         }) { Text("Lagre utkast") }
         Choice(if (replaceAll) "Erstatt alle datoer" else "Bytt fra startdato",
             listOf("Bytt fra startdato", "Erstatt alle datoer")) { replaceAll = it == 1 }
         OutlinedButton(onClick = { publish = true }, enabled = item.name.isNotBlank()) { Text("Publiser …") }
         if (initial in plan.drafts) TextButton(onClick = {
-            if (delete) store.save(plan.copy(drafts = plan.drafts - initial), close) else delete = true
+            if (delete) store.save(Edit("removeDraft", id = initial.id), close) else delete = true
         }) { Text(if (delete) "Bekreft sletting" else "Slett utkast") }
     }
     if (shrink) AlertDialog(onDismissRequest = { shrink = false }, text = { Text("Slette siste uke fra utkastet?") },
@@ -167,8 +148,8 @@ private fun Draft(store: Store, initial: Rotation, close: () -> Unit) {
         text = { Text("Velg hva som skal skje med datoendringer i perioden.") },
         confirmButton = {
             Column {
-                Button(onClick = { store.save(plan.publish(item, replaceAll, true), close) }) { Text("Publiser og behold") }
-                TextButton(onClick = { store.save(plan.publish(item, replaceAll, false), close) }) { Text("Publiser og fjern") }
+                Button(onClick = { store.save(Edit("publish", draft = item, all = replaceAll, keep = true), close) }) { Text("Publiser og behold") }
+                TextButton(onClick = { store.save(Edit("publish", draft = item, all = replaceAll, keep = false), close) }) { Text("Publiser og fjern") }
                 TextButton(onClick = { publish = false }) { Text("Avbryt") }
             }
         })

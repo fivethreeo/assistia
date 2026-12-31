@@ -14,7 +14,6 @@ struct SettingsView: View {
     }
 
     var body: some View {
-        @Bindable var store = store
         NavigationStack {
             Form {
                 if let session = store.shared {
@@ -53,14 +52,6 @@ struct SettingsView: View {
                         }
                         Button("Bruk invitasjon") { store.invitation = InvitationLink(text: "") }
                     }
-                    Section {
-                        Picker("Modus", selection: $store.admin) {
-                            Text("Bruker").tag(false)
-                            Text("Administrator").tag(true)
-                        }.pickerStyle(.segmented)
-                    } footer: {
-                        Text("Lokal demo uten innlogging. Endringer lagres bare på denne enheten.")
-                    }
                 }
                 if biometricLogin {
                     Button("Fjern biometrisk innlogging", role: .destructive) { BiometricLogin.remove() }
@@ -89,10 +80,9 @@ struct SettingsView: View {
                             }
                         }
                         Button {
-                            var next = store.plan
-                            next.drafts.append(Rotation(name: "Ny turnus", start: Days.number(.now),
-                                                        days: Array(repeating: [], count: 7)))
-                            Task { _ = await store.save(next) }
+                            let draft = Rotation(name: "Ny turnus", start: Days.number(.now),
+                                                 days: Array(repeating: [], count: 7))
+                            Task { _ = await store.save(ScheduleEdit(kind: "draft", draft: draft)) }
                         } label: {
                             Label("Nytt tomt utkast", systemImage: "plus.circle")
                         }
@@ -124,7 +114,7 @@ struct SettingsView: View {
                     }
                 }
             }
-            .navigationTitle("Innstillinger")
+            .navigationTitle(store.shared == nil ? "Assistia" : "Innstillinger")
             .onChange(of: editor?.id) { _, value in store.editingSchedule = value != nil }
             .sheet(item: $editor) { item in
                 switch item {
@@ -152,8 +142,8 @@ struct PublishedRotation: View {
             Form {
                 Section {
                     Button {
-                        var next = store.plan
-                        next.copy(rotation)
+                        let draft = Rotation(name: rotation.name + " – kopi", start: Days.number(.now), days: rotation.days)
+                        let next = ScheduleEdit(kind: "draft", draft: draft)
                         Task { if await store.save(next) { dismiss() } }
                     } label: {
                         Label("Kopier til utkast", systemImage: "doc.on.doc")
@@ -165,9 +155,7 @@ struct PublishedRotation: View {
                     Button("Flytt tilbake til utkast", role: .destructive) { confirm = true }
                         .confirmationDialog("Forrige turnus vil fortsette. Datoendringer beholdes.", isPresented: $confirm, titleVisibility: .visible) {
                             Button("Flytt til utkast", role: .destructive) {
-                                var next = store.plan
-                                next.scheduled.removeAll { $0.id == rotation.id }
-                                next.drafts.append(rotation)
+                                let next = ScheduleEdit(kind: "withdraw", id: rotation.id)
                                 Task { if await store.save(next) { dismiss() } }
                             }
                         }
@@ -262,7 +250,7 @@ struct EntryEditor: View {
                         .disabled(title.isEmpty || key.isEmpty || duplicate)
                 }
             }
-            .confirmationDialog(isType ? "Slette vakttypen?" : "Slette medarbeideren? Alle vaktene blir ledige.",
+            .confirmationDialog(isType ? "Slette vakttypen?" : "Slette medarbeideren og kontoen? Alle vaktene blir ledige.",
                                 isPresented: $confirm, titleVisibility: .visible) {
                 Button("Slett", role: .destructive) { save(delete: true) }
             }
@@ -271,20 +259,8 @@ struct EntryEditor: View {
     }
 
     private func save(delete: Bool) {
-        var next = store.plan
-        if isType {
-            next.types.removeAll { $0.code == original }
-            if !delete {
-                next.types.append(ShiftType(code: key, name: title, night: night))
-                next.updateShifts { if $0.code == original { $0.code = key } }
-            }
-        } else {
-            next.people.removeAll { $0 == original }
-            if !delete { next.people.append(title); next.people.sort() }
-            if let original {
-                next.updateShifts { if $0.person == original { $0.person = delete ? nil : title } }
-            }
-        }
+        let next = ScheduleEdit(kind: isType ? "type" : "person", original: original,
+                                name: title, code: key, night: night, delete: delete)
         Task {
             if await store.save(next) {
                 if !isType && store.person == original { store.person = delete ? "" : title }

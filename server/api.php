@@ -2,6 +2,7 @@
 declare(strict_types=1);
 require __DIR__ . '/db.php';
 require __DIR__ . '/invitations.php';
+require __DIR__ . '/schedule.php';
 ini_set('display_errors', '0');
 header('Content-Type: application/json; charset=utf-8');
 header('Cache-Control: no-store');
@@ -60,17 +61,6 @@ function validatePlan($plan): void {
     }
 }
 
-function working(object $plan, int $day): array {
-    $rotation = $plan->base;
-    foreach ($plan->scheduled as $candidate) {
-        if ($candidate->start <= $day) $rotation = $candidate;
-    }
-    $offset = $day - 7 * (int)floor($rotation->start / 7);
-    $length = count($rotation->days);
-    return $plan->internalDays->{$day} ?? $plan->exceptions->{$day}
-        ?? $rotation->days[(($offset % $length) + $length) % $length];
-}
-
 function proposal(object $input, object $plan, object $account): void {
     $request = $input->request ?? null;
     check(is_object($request) && is_object($request->after ?? null) && count((array)$request->after) > 0
@@ -89,6 +79,8 @@ function proposal(object $input, object $plan, object $account): void {
     $plan->requests[] = (object)['id' => $request->id, 'author' => $author, 'note' => $request->note,
         'before' => $before, 'after' => $request->after, 'status' => 'Venter på svar'];
 }
+
+if (PHP_SAPI === 'cli') return;
 
 try {
     if ($_SERVER['REQUEST_METHOD'] === 'GET') respond(200, ['service' => 'Assistia', 'version' => 1]);
@@ -137,13 +129,14 @@ try {
     $row = $db->query('SELECT * FROM assistia_schedule WHERE id=1')->fetch();
     $plan = json_decode($row->plan, false, 64, JSON_THROW_ON_ERROR);
     $revision = (int)$row->revision;
-    if ($action === 'save' || $action === 'propose') {
-        if ($action === 'save' && !$account->is_admin) respond(403, ['error' => 'Kun administrator.']);
+    if ($action === 'save') respond(426, ['error' => 'Oppdater Assistia for å lagre endringer.']);
+    if ($action === 'change' || $action === 'propose') {
+        if ($action === 'change' && !$account->is_admin) respond(403, ['error' => 'Kun administrator.']);
         if (($input->revision ?? null) !== $revision) respond(409, ['error' => 'Turnusen er endret. Oppdater før du prøver igjen.']);
-        if ($action === 'save') {
+        if ($action === 'change') {
             $previousPeople = $plan->people;
-            $plan = $input->plan ?? null;
-            validatePlan($plan);
+            check(is_object($input->change ?? null));
+            applyChange($plan, $input->change);
         } else {
             proposal($input, $plan, $account);
         }
@@ -151,9 +144,15 @@ try {
         $query = $db->prepare('UPDATE assistia_schedule SET plan=?, revision=revision+1 WHERE id=1 AND revision=?');
         $query->execute([json_encode($plan, JSON_THROW_ON_ERROR), $revision]);
         if (!$query->rowCount()) respond(409, ['error' => 'Oppdater turnusen og prøv igjen.']);
-        if ($action === 'save') {
+        if ($action === 'change') {
             foreach (array_diff($previousPeople, $plan->people) as $removed) {
                 $db->prepare('DELETE FROM assistia_invitations WHERE employee=?')->execute([$removed]);
+                if ($input->change->delete) {
+                    $db->prepare('DELETE FROM assistia_accounts WHERE employee=? AND is_admin=0')->execute([$removed]);
+                } else {
+                    $db->prepare('UPDATE assistia_accounts SET employee=? WHERE employee=? AND is_admin=0')
+                        ->execute([$input->change->name, $removed]);
+                }
             }
         }
         $db->commit();

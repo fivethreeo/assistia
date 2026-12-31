@@ -1,7 +1,6 @@
 package no.assistia.android
 
 import android.app.Application
-import android.util.AtomicFile
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -13,25 +12,28 @@ import com.google.gson.JsonObject
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
+
+data class Edit(
+    val kind: String, val id: String? = null, val day: Int? = null, val shifts: List<Shift>? = null,
+    val draft: Rotation? = null, val all: Boolean? = null, val keep: Boolean? = null, val approve: Boolean? = null,
+    val original: String? = null, val name: String? = null, val code: String? = null,
+    val night: Boolean? = null, val delete: Boolean? = null
+)
 
 private data class Reply(val plan: Plan, val revision: Long, val admin: Boolean, val employee: String?, val token: String?)
 
 class Store(app: Application) : AndroidViewModel(app) {
     private val json = Gson()
-    private val file = AtomicFile(File(app.filesDir, "demo.json"))
-    private val demo = app.assets.open("demo.json").bufferedReader().use { json.fromJson(it, Plan::class.java) }
     private var token: String? = null
     private var revision = 0L
     var editors by mutableIntStateOf(0)
     var syncPaused by mutableStateOf(false)
         private set
-    var plan by mutableStateOf(demo)
-        private set
-    var online by mutableStateOf(false)
-        private set
+    private var snapshot by mutableStateOf<Plan?>(null)
+    val online get() = snapshot != null
+    val plan get() = checkNotNull(snapshot)
     var admin by mutableStateOf(false)
         private set
     var employee by mutableStateOf<String?>(null)
@@ -41,14 +43,6 @@ class Store(app: Application) : AndroidViewModel(app) {
     var invitation by mutableStateOf<String?>(null)
     var busy by mutableStateOf(false)
         private set
-
-    init { perform { plan = localPlan() } }
-
-    private suspend fun localPlan() = withContext(Dispatchers.IO) {
-        if (file.baseFile.exists()) json.fromJson(String(file.readFully()), Plan::class.java) else demo
-    }
-
-    fun toggleAdmin() { if (!online && !busy) admin = !admin }
 
     private fun perform(block: suspend () -> Unit) {
         if (busy) return
@@ -87,10 +81,9 @@ class Store(app: Application) : AndroidViewModel(app) {
         syncPaused = false
         token = reply.token ?: token
         revision = reply.revision
-        online = true
         employee = reply.employee
         admin = reply.admin
-        plan = reply.plan
+        snapshot = reply.plan
         person = person?.takeIf { it in plan.people } ?: employee
     }
 
@@ -133,40 +126,22 @@ class Store(app: Application) : AndroidViewModel(app) {
         try { send("logout") } finally {
             token = null
             admin = false
-            online = false
+            snapshot = null
             syncPaused = false
             employee = null
             person = null
-            plan = demo
-            plan = localPlan()
         }
     }
 
-    fun save(next: Plan, done: () -> Unit = {}) {
-        if (!admin) return
-        persist(next.reconcile(), null, done)
+    fun save(change: Edit, done: () -> Unit = {}) = perform {
+        check(online && admin)
+        apply(post("change", "change" to change))
+        done()
     }
 
-    fun propose(request: Change, done: () -> Unit) {
-        persist(plan.copy(requests = plan.requests + request), request, done)
-    }
-
-    private fun persist(next: Plan, proposal: Change?, done: () -> Unit) = perform {
-        if (online) {
-            apply(if (proposal == null) post("save", "plan" to next) else post("propose", "request" to proposal))
-        } else {
-            withContext(Dispatchers.IO) {
-                val out = file.startWrite()
-                try {
-                    out.write(json.toJson(next).toByteArray())
-                    file.finishWrite(out)
-                } catch (e: Exception) {
-                    file.failWrite(out)
-                    throw e
-                }
-            }
-            plan = next
-        }
+    fun propose(request: Change, done: () -> Unit) = perform {
+        check(online)
+        apply(post("propose", "request" to request))
         done()
     }
 }

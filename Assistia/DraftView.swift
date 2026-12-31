@@ -89,8 +89,7 @@ struct DraftView: View {
                         Button("Slett utkast", role: .destructive) { deleting = true }
                             .confirmationDialog("Slette utkastet?", isPresented: $deleting) {
                                 Button("Slett", role: .destructive) {
-                                    var next = store.plan
-                                    next.drafts.removeAll { $0.id == id }
+                                    let next = ScheduleEdit(kind: "removeDraft", id: id)
                                     Task { if await store.save(next) { dismiss() } }
                                 }
                             }
@@ -112,8 +111,8 @@ struct DraftView: View {
     }
 
     private func publish(keep: Bool) {
-        var next = store.plan
-        next.publish(id, replaceAll: replaceAll, keepExceptions: keep)
+        guard let draft = store.plan.drafts.first(where: { $0.id == id }) else { return }
+        let next = ScheduleEdit(kind: "publish", draft: draft, all: replaceAll, keep: keep)
         Task { if await store.save(next) { dismiss() } }
     }
 }
@@ -165,11 +164,11 @@ struct DraftSettings: View {
     }
 
     private func save() {
-        var next = store.plan
-        guard let i = next.drafts.firstIndex(where: { $0.id == rotation.id }) else { return }
-        next.drafts[i].name = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        next.drafts[i].start = Days.number(start)
-        next.drafts[i].resize(weeks)
+        var draft = rotation
+        draft.name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        draft.start = Days.number(start)
+        draft.resize(weeks)
+        let next = ScheduleEdit(kind: "draft", draft: draft)
         Task { if await store.save(next) { dismiss() } }
     }
 }

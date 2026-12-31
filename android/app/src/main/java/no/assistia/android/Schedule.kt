@@ -26,9 +26,9 @@ data class Shift(
     fun hours() = (if (nextDay) "+1 " else "") + clock(start) + "–" + clock(end) +
         (if (end < start) " (+1)" else "")
     fun duration() = Math.floorMod(end - start, 1440)
-    fun split(at: Int, second: String?): List<Shift>? {
+    fun split(at: Int, first: String?, second: String?): List<Shift>? {
         if (Math.floorMod(at - start, 1440) !in 1 until duration()) return null
-        return listOf(copy(end = at), copy(id = uid(), start = at, person = second, nextDay = nextDay || at < start))
+        return listOf(copy(end = at, person = first), copy(id = uid(), start = at, person = second, nextDay = nextDay || at < start))
     }
 }
 
@@ -57,50 +57,4 @@ data class Plan(
     fun template(day: Int) = active(day).let { it.days[it.slot(day)] }
     fun official(day: Int) = exceptions[day] ?: template(day)
     fun working(day: Int) = internalDays[day] ?: official(day)
-
-    fun replace(rotation: Rotation) = copy(
-        base = if (base.id == rotation.id) rotation else base,
-        scheduled = scheduled.map { if (it.id == rotation.id) rotation else it },
-        drafts = drafts.map { if (it.id == rotation.id) rotation else it }
-    )
-
-    fun publish(draft: Rotation, all: Boolean, keep: Boolean): Plan {
-        val remaining = drafts.filterNot { it.id == draft.id }
-        val next = if (all) copy(base = draft, scheduled = emptyList(), drafts = remaining + base + scheduled)
-        else copy(
-            scheduled = (scheduled.filterNot { it.start == draft.start } + draft).sortedBy { it.start },
-            drafts = remaining + scheduled.filter { it.start == draft.start }
-        )
-        return if (keep) next else next.copy(exceptions = exceptions.filterKeys { next.active(it).id != draft.id })
-    }
-
-    fun decide(request: Change, approve: Boolean): Plan {
-        val status = if (approve) APPROVED else "Avslått"
-        return copy(requests = requests.filterNot { it.id == request.id } + request.copy(status = status)).reconcile()
-    }
-
-    fun reconcile(): Plan {
-        val changes = mutableMapOf<Int, List<Shift>>()
-        fun matches(r: Change) = r.before.all { (day, shifts) -> (changes[day] ?: official(day)) == shifts }
-        val processed = requests.map { r ->
-            if (r.status != APPROVED) return@map r
-            if (!matches(r)) return@map r.copy(status = OUTDATED)
-            r.after.forEach { (day, shifts) ->
-                if (shifts == official(day)) changes.remove(day) else changes[day] = shifts
-            }
-            r
-        }
-        return copy(internalDays = changes, requests = processed.map {
-            if (it.status == PENDING && !matches(it)) it.copy(status = OUTDATED) else it
-        })
-    }
-
-    fun editAll(transform: (Shift) -> Shift): Plan {
-        fun Rotation.edit() = copy(days = days.map { it.map(transform) })
-        fun Map<Int, List<Shift>>.edit() = mapValues { it.value.map(transform) }
-        return copy(base = base.edit(), scheduled = scheduled.map { it.edit() }, drafts = drafts.map { it.edit() },
-            exceptions = exceptions.edit(), requests = requests.map {
-                it.copy(before = it.before.edit(), after = it.after.edit())
-            })
-    }
 }

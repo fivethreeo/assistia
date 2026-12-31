@@ -182,8 +182,7 @@ private struct RequestDetail: View {
     }
 
     private func decide(_ approve: Bool) {
-        var next = store.plan
-        next.decide(id, approve: approve)
+        let next = ScheduleEdit(kind: "decision", id: id, approve: approve)
         Task { if await store.save(next) { dismiss() } }
     }
 }

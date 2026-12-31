@@ -67,9 +67,7 @@ struct DayEditor: View {
                     Button("Gjenopprett fast turnus", role: .destructive) { reset = true }
                         .confirmationDialog("Fjerne datoendringen?", isPresented: $reset) {
                             Button("Gjenopprett", role: .destructive) {
-                                var next = store.plan
-                                next.exceptions[day] = nil
-                                save(next)
+                                save(ScheduleEdit(kind: "reset", day: day))
                             }
                         }
                 }
@@ -87,16 +85,13 @@ struct DayEditor: View {
                             dismiss()
                             return
                         }
-                        var next = store.plan
                         if let draftID {
-                            guard let i = next.drafts.firstIndex(where: { $0.id == draftID }) else { return }
-                            next.drafts[i].days[day] = shifts
-                        } else if repeating {
-                            next.setTemplate(shifts, day: day)
+                            guard var rotation = store.plan.drafts.first(where: { $0.id == draftID }) else { return }
+                            rotation.days[day] = shifts
+                            save(ScheduleEdit(kind: "draft", draft: rotation))
                         } else {
-                            next.exceptions[day] = shifts
+                            save(ScheduleEdit(kind: repeating ? "template" : "date", day: day, shifts: shifts))
                         }
-                        save(next)
                     }.disabled(!changed)
                 }
             }
@@ -114,7 +109,7 @@ struct DayEditor: View {
         .modifier(SaveError())
     }
 
-    private func save(_ next: Schedule) {
+    private func save(_ next: ScheduleEdit) {
         Task { if await store.save(next) { dismiss() } }
     }
 }
@@ -127,11 +122,13 @@ struct ShiftEditor: View {
     let apply: ([Shift]) -> Void
     @State private var splitting = false
     @State private var cut = 720
+    @State private var first: String?
     @State private var second: String?
 
     private var result: [Shift]? {
         if shift.start == shift.end { return nil }
-        return splitting ? shift.split(at: cut, secondPerson: second) : [shift]
+        if !splitting { return [shift] }
+        return shift.split(at: cut, firstPerson: first, secondPerson: second)
     }
 
     var body: some View {
@@ -150,7 +147,7 @@ struct ShiftEditor: View {
                             Text("\(type.code) · \(type.name)").tag(type.code)
                         }
                     }
-                    personPicker("Medarbeider", $shift.person)
+                    if !splitting { personPicker("Medarbeider", $shift.person) }
                 }
                 Section {
                     timePicker("Fra", $shift.start)
@@ -163,12 +160,15 @@ struct ShiftEditor: View {
                     Toggle("Del vakt", isOn: $splitting)
                         .onChange(of: splitting) { _, enabled in
                             if enabled {
+                                first = shift.person
+                                second = nil
                                 cut = (shift.start + (shift.end - shift.start + 1440) % 1440 / 2) % 1440
                             }
                         }
                     if splitting {
                         timePicker("Bytte", $cut)
-                        personPicker("Andre del", $second)
+                        personPicker("Første del · \(Shift.clock(shift.start))–\(Shift.clock(cut))", $first)
+                        personPicker("Andre del · \(Shift.clock(cut))–\(Shift.clock(shift.end))", $second)
                     }
                 } footer: {
                     if result == nil {

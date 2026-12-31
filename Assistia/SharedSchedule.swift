@@ -1,5 +1,21 @@
 import Foundation
 
+struct ScheduleEdit: Encodable {
+    let kind: String
+    var id: UUID?
+    var day: Int?
+    var shifts: [Shift]?
+    var draft: Rotation?
+    var all: Bool?
+    var keep: Bool?
+    var approve: Bool?
+    var original: String?
+    var name: String?
+    var code: String?
+    var night: Bool?
+    var delete: Bool?
+}
+
 struct SharedSchedule: Decodable {
     let plan: Schedule
     let revision: Int
@@ -13,7 +29,7 @@ struct SharedSchedule: Decodable {
         var revision: Int?
         var login: String?
         var password: String?
-        var plan: Schedule?
+        var change: ScheduleEdit?
         var request: ChangeRequest?
         var employee: String?
         var invite: String?
@@ -53,10 +69,10 @@ struct SharedSchedule: Decodable {
         return try JSONDecoder().decode(Invitation.self, from: data).link
     }
 
-    func sync(plan: Schedule? = nil, proposal: ChangeRequest? = nil) async throws -> Self {
-        let action = proposal != nil ? "propose" : (plan == nil ? "load" : "save")
+    func sync(change: ScheduleEdit? = nil, proposal: ChangeRequest? = nil) async throws -> Self {
+        let action = proposal != nil ? "propose" : (change == nil ? "load" : "change")
         let data = try await Self.send(Input(action: action, token: token, revision: revision,
-                                             plan: plan, request: proposal))
+                                             change: change, request: proposal))
         var result = try JSONDecoder().decode(Self.self, from: data)
         result.token = token
         return result
