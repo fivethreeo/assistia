@@ -59,7 +59,7 @@ data class Change(
 data class Plan(
     val base: Rotation, val scheduled: List<Rotation>, val drafts: List<Rotation>,
     val exceptions: Map<Int, List<Shift>>, val requests: List<Change>, val internalDays: Map<Int, List<Shift>>,
-    val people: List<String>, val types: List<ShiftType>
+    val people: List<String>, val types: List<ShiftType>, val colors: Map<String, Int>? = null
 ) {
     fun active(day: Int) = scheduled.lastOrNull { it.start <= day } ?: base
     fun template(day: Int) = active(day).let { it.days[it.slot(day)] }

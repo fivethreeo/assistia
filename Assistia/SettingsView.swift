@@ -121,7 +121,7 @@ struct SettingsView: View {
                 case .invite: InviteEmployee()
                 case .cycle(let rotation): PublishedRotation(rotation: rotation)
                 case .draft(let id): DraftView(id: id)
-                case .person(let person): EntryEditor(person: person)
+                case .person(let person): EntryEditor(person: person, color: store.plan.colors?[person ?? ""] ?? store.plan.people.count % 8)
                 case .type(let type): EntryEditor(type: type)
                 case .day(let day): DayEditor(day: day, plan: store.plan)
                 }
@@ -177,12 +177,15 @@ struct EntryEditor: View {
     @State private var name: String
     @State private var code = ""
     @State private var night = false
+    @State private var color = 0
+    private let colors = ["Blå", "Grønn", "Gul", "Rød", "Lilla", "Turkis", "Oransje", "Rosa"]
     @State private var confirm = false
 
-    init(person: String?) {
+    init(person: String?, color: Int) {
         isType = false
         original = person
         _name = State(initialValue: person ?? "")
+        _color = State(initialValue: color)
     }
 
     init(type: ShiftType?) {
@@ -220,6 +223,10 @@ struct EntryEditor: View {
                     if isType {
                         TextField("Kode", text: $code).textInputAutocapitalization(.characters)
                         Toggle("Natt", isOn: $night)
+                    } else {
+                        Picker("Endringsfarge i PDF", selection: $color) {
+                            ForEach(colors.indices, id: \.self) { Text(colors[$0]).tag($0) }
+                        }
                     }
                 } footer: {
                     if duplicate {
@@ -260,7 +267,7 @@ struct EntryEditor: View {
 
     private func save(delete: Bool) {
         let next = ScheduleEdit(kind: isType ? "type" : "person", original: original,
-                                name: title, code: key, night: night, delete: delete)
+                                name: title, code: key, night: night, delete: delete, color: isType ? nil : color)
         Task {
             if await store.save(next) {
                 if !isType && store.person == original { store.person = delete ? "" : title }

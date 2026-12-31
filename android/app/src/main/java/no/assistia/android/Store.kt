@@ -1,6 +1,7 @@
 package no.assistia.android
 
 import android.app.Application
+import android.net.Uri
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -19,7 +20,7 @@ data class Edit(
     val kind: String, val id: String? = null, val day: Int? = null, val shifts: List<Shift>? = null,
     val draft: Rotation? = null, val all: Boolean? = null, val keep: Boolean? = null, val approve: Boolean? = null,
     val original: String? = null, val name: String? = null, val code: String? = null,
-    val night: Boolean? = null, val delete: Boolean? = null, val official: Boolean? = null
+    val night: Boolean? = null, val delete: Boolean? = null, val official: Boolean? = null, val color: Int? = null
 )
 
 private data class Reply(val plan: Plan, val revision: Long, val admin: Boolean, val employee: String?, val token: String?)
@@ -54,7 +55,19 @@ class Store(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    private suspend fun send(action: String, vararg fields: Pair<String, Any?>): String = withContext(Dispatchers.IO) {
+    private suspend fun send(action: String, vararg fields: Pair<String, Any?>): String =
+        request(action, *fields).decodeToString()
+
+    fun exportPDF(uri: Uri, week: Int, official: Boolean) = perform {
+        val data = request("pdf", "week" to week, "official" to official)
+        check(data.size >= 5 && data.decodeToString(0, 5) == "%PDF-") { "Kunne ikke lage PDF." }
+        withContext(Dispatchers.IO) {
+            val output = getApplication<Application>().contentResolver.openOutputStream(uri)
+            checkNotNull(output) { "Kunne ikke lagre PDF." }.use { it.write(data) }
+        }
+    }
+
+    private suspend fun request(action: String, vararg fields: Pair<String, Any?>): ByteArray = withContext(Dispatchers.IO) {
         val connection = URL("https://webeasy.cavabonga.no/assistia/").openConnection() as HttpURLConnection
         try {
             connection.instanceFollowRedirects = false
@@ -70,7 +83,7 @@ class Store(app: Application) : AndroidViewModel(app) {
                 val detail = runCatching { json.fromJson(body, JsonObject::class.java)["error"]?.asString }.getOrNull()
                 error(detail ?: "Kunne ikke kontakte turnustjenesten.")
             }
-            connection.inputStream.bufferedReader().use { it.readText() }
+            connection.inputStream.use { it.readBytes() }
         } finally { connection.disconnect() }
     }
 

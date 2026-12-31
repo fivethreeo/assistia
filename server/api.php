@@ -148,6 +148,16 @@ try {
     $row = $db->query('SELECT * FROM assistia_schedule WHERE id=1')->fetch();
     $plan = json_decode($row->plan, false, 64, JSON_THROW_ON_ERROR);
     $revision = (int)$row->revision;
+    $plan->colors = assistantColors($plan);
+    if ($action === 'pdf') {
+        check(validDay($input->week ?? null) && $input->week % 7 === 0 && is_bool($input->official ?? null));
+        if (($input->revision ?? null) !== $revision) respond(409, ['error' => 'Oppdater turnusen før eksport.']);
+        require __DIR__ . '/pdf.php';
+        $data = schedulePDF($plan, $input->week, $input->official);
+        header('Content-Type: application/pdf');
+        echo $data;
+        exit;
+    }
     if ($action === 'save') respond(426, ['error' => 'Oppdater Assistia for å lagre endringer.']);
     if (in_array($action, ['change', 'propose', 'internal', 'revise'], true)) {
         if ($action === 'change' && !$account->is_admin) respond(403, ['error' => 'Kun administrator.']);

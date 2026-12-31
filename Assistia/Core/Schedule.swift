@@ -163,6 +163,7 @@ struct Schedule: Codable, Equatable {
     private(set) var internalDays: [Int: [Shift]] = [:]
     var people: [String]
     var types: [ShiftType]
+    var colors: [String: Int]?
 
     func active(_ day: Int) -> Rotation {
         scheduled.last { $0.start <= day } ?? base

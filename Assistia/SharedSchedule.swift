@@ -15,6 +15,7 @@ struct ScheduleEdit: Encodable {
     var code: String?
     var night: Bool?
     var delete: Bool?
+    var color: Int?
 }
 
 struct SharedSchedule: Decodable {
@@ -34,6 +35,8 @@ struct SharedSchedule: Decodable {
         var request: ChangeRequest?
         var employee: String?
         var invite: String?
+        var week: Int?
+        var official: Bool?
     }
 
     private struct Failure: Decodable, LocalizedError {
@@ -80,6 +83,13 @@ struct SharedSchedule: Decodable {
         var result = try JSONDecoder().decode(Self.self, from: data)
         result.token = token
         return result
+    }
+
+    func pdf(week: Int, official: Bool) async throws -> Data {
+        let data = try await Self.send(Input(action: "pdf", token: token, revision: revision,
+                                             week: week, official: official))
+        guard data.starts(with: "%PDF-".utf8) else { throw Failure(error: "Kunne ikke lage PDF.") }
+        return data
     }
 
     func changes() async throws -> Self? {

@@ -1,6 +1,12 @@
 <?php
 declare(strict_types=1);
 
+function assistantColors(object $plan): object {
+    $colors = $plan->colors ?? new stdClass();
+    foreach ($plan->people as $index => $name) $colors->{$name} ??= $index % 8;
+    return $colors;
+}
+
 function activeRotation(object $plan, int $day): object {
     $rotation = $plan->base;
     foreach ($plan->scheduled as $candidate) {
@@ -138,6 +144,12 @@ function editEntry(object $plan, object $change): void {
             && is_string($new) && trim($new) !== '' && ($new === $old || !in_array($new, $existing, true)));
     }
     if ($person) {
+        $colors = assistantColors($plan);
+        $color = $change->color ?? ($colors->{$old} ?? count($existing) % 8);
+        check(is_int($color) && $color >= 0 && $color < 8);
+        if ($old !== null) unset($colors->{$old});
+        if (!$delete) $colors->{$new} = $color;
+        $plan->colors = $colors;
         $plan->people = array_values(array_filter($existing, fn($p) => $p !== $old));
         if (!$delete) $plan->people[] = $new;
         sort($plan->people);

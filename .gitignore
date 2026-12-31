@@ -17,3 +17,4 @@ android/local.properties
 android/**/build/
 *.apk
 __pycache__/
+server/vendor/

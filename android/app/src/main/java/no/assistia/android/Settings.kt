@@ -60,6 +60,8 @@ private fun Entry(store: Store, original: String?, type: ShiftType?, close: () -
     var name by remember { mutableStateOf(type?.name ?: original.orEmpty()) }
     var code by remember { mutableStateOf(type?.code.orEmpty()) }
     var night by remember { mutableStateOf(type?.night ?: false) }
+    val colors = listOf("Blå", "Grønn", "Gul", "Rød", "Lilla", "Turkis", "Oransje", "Rosa")
+    var color by remember { mutableIntStateOf(plan.colors?.get(original.orEmpty()) ?: (plan.people.size % colors.size)) }
     var confirm by remember { mutableStateOf(false) }
     val valid = name.isNotBlank() && if (type != null) code.isNotBlank() && plan.types.none {
         it != type && it.code.equals(code.trim(), true)
@@ -72,7 +74,7 @@ private fun Entry(store: Store, original: String?, type: ShiftType?, close: () -
     fun save(delete: Boolean) {
         val next = Edit(if (type == null) "person" else "type",
             original = (type?.code ?: original)?.takeIf { it.isNotEmpty() },
-            name = name.trim(), code = code.trim(), night = night, delete = delete)
+            name = name.trim(), code = code.trim(), night = night, delete = delete, color = if (type == null) color else null)
         store.save(next, close)
     }
     Panel(if (type == null) "Medarbeider" else "Vakttype", close) {
@@ -80,6 +82,8 @@ private fun Entry(store: Store, original: String?, type: ShiftType?, close: () -
         if (type != null) {
             OutlinedTextField(code, { code = it.uppercase() }, label = { Text("Kode") })
             FilterChip(night, { night = !night }, { Text(if (night) "Natt" else "Dag") })
+        } else {
+            Choice("Endringsfarge i PDF: ${colors[color]}", colors) { color = it }
         }
         Button(enabled = valid && !store.busy, onClick = { save(false) }) { Text("Lagre") }
         if (canDelete) TextButton(onClick = { if (confirm) save(true) else confirm = true }) {

@@ -7,6 +7,8 @@ import android.os.Bundle
 import androidx.fragment.app.FragmentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.compose.LocalActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -19,6 +21,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -220,8 +223,23 @@ private fun Week(store: Store, mine: Boolean, weeks: PagerState, official: Boole
         TextButton(onClick = { navigate(week + 7) }) { Text("Uke ›") }
     }
     val rotation = plan.active(week)
-    Text("${rotation.name} · Uke ${rotation.slot(week) / 7 + 1} av ${rotation.days.size / 7}",
-        style = MaterialTheme.typography.labelLarge)
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text("${rotation.name} · Uke ${rotation.slot(week) / 7 + 1} av ${rotation.days.size / 7}",
+            Modifier.weight(1f), style = MaterialTheme.typography.labelLarge)
+        if (!mine) {
+            var exportWeek by rememberSaveable { mutableIntStateOf(week) }
+            var exportOfficial by rememberSaveable { mutableStateOf(official) }
+            val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { uri ->
+                if (uri != null) store.exportPDF(uri, exportWeek, exportOfficial)
+            }
+            TextButton(enabled = !store.busy && !weeks.isScrollInProgress, onClick = {
+                exportWeek = week
+                exportOfficial = official
+                val title = if (official) "Offisiell-turnus" else "Arbeidsplan"
+                save.launch("$title-${date(week)}.pdf")
+            }) { Text("PDF · 6 uker") }
+        }
+    }
     if (mine) Choice(store.person ?: "Velg medarbeider", plan.people) { store.person = plan.people[it] }
     HorizontalPager(state = weeks, modifier = Modifier.fillMaxSize(), pageSpacing = 16.dp,
         verticalAlignment = Alignment.Top) { page ->
